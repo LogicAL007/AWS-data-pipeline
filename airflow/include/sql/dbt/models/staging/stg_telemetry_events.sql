@@ -2,7 +2,8 @@
 -- Business rules (SLA lateness, anomaly flags) live in the intermediate layer.
 -- No FINAL: the ingest load (fleet_ingester/02_load.sql) deduplicates on write, so the raw table
 -- already holds one row per event_id and incremental models can prune by event date cheaply.
--- ReplacingMergeTree stays as a safety net for the direct push loader.
+-- The direct push loader (zero-Docker mode, CI seed) dedupes on write the same way;
+-- ReplacingMergeTree stays as a safety net.
 WITH source AS (
     SELECT * FROM {{ source('fleet_raw', 'raw_telemetry_events') }}
 )

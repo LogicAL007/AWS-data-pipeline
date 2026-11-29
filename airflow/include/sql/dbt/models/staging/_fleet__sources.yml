@@ -11,7 +11,7 @@ sources:
         description: >
           Curated HSL HFP vehicle telemetry. The ingest load deduplicates on write (within the batch,
           then against history through the sort key), so it holds one row per `event_id` without
-          FINAL; `ReplacingMergeTree` remains a safety net for the direct push loader.
+          FINAL. The direct push loader dedupes on write the same way; `ReplacingMergeTree` remains a safety net.
         loaded_at_field: ingested_ts
         freshness:
           warn_after: { count: 5, period: minute }

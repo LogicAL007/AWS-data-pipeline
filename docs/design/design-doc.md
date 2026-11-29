@@ -56,5 +56,5 @@ Targets, **not yet measured in AWS**; the next milestone is a sustained load tes
 ## 5. Risks and open questions
 - **Unmeasured performance.** All SLOs above are targets; a load test with the simulator (N vehicles × 1 Hz for 1 h) must report per-stage p95 latency and cost per million events.
 - **Late data beyond the lookback.** Events older than `incremental_lookback_days` reach the raw table but not the marts until a full refresh; the window is a cost/correctness dial.
-- **Push-loader path.** The direct ClickHouse loader (zero-Docker mode) skips write-time dedup; `ReplacingMergeTree` remains the safety net there.
+- **Every writer must dedupe.** Both writers (the S3 pull load and the direct push loader used by the zero-Docker mode and CI) dedupe on write; any new writer must too, because staging no longer reads with `FINAL`. `ReplacingMergeTree` remains a safety net, and a dbt `unique` test on the recent window catches a writer that forgets.
 - **Least privilege.** Apply roles use `AdministratorAccess`; scope them per module before production.

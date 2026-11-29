@@ -49,7 +49,7 @@ def _truncate(ch: Any, db: str) -> None:
 
 
 def test_push_loader_populates_tables_and_materialized_views(ch: Any) -> None:
-    """Test that the push loader fills the raw, quarantine and rollup tables, and that reloading does not duplicate rows."""
+    """Test that the push loader fills the raw, quarantine and rollup tables, and dedupes a reload on write."""
     settings = Settings()
     db = settings.clickhouse_database
     _truncate(ch, db)
@@ -62,5 +62,6 @@ def test_push_loader_populates_tables_and_materialized_views(ch: Any) -> None:
     assert ch.command(f"SELECT countMerge(event_count) FROM {db}.agg_fleet_1m") == 4
     assert ch.command(f"SELECT sum(total_events) FROM {db}.agg_vehicle_health_hourly") == 4
 
-    loader.insert_events(events)
-    assert ch.command(f"SELECT count() FROM {db}.raw_telemetry_events FINAL") == 4
+    assert loader.insert_events(events) == 0
+    assert ch.command(f"SELECT count() FROM {db}.raw_telemetry_events") == 4
+    assert ch.command(f"SELECT countMerge(event_count) FROM {db}.agg_fleet_1m") == 4

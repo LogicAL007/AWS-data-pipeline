@@ -113,8 +113,41 @@ class ClickHouseAnalyticalLoader:
             database=settings.clickhouse_database,
         )
 
+    def _existing_event_ids(self, rows: list[list[Any]]) -> set[str]:
+        """Return the event ids of ``rows`` that are already in ``raw_telemetry_events``.
+
+        The lookup is bounded by the batch's ``event_ts`` range, so ClickHouse prunes it by
+        partition and min/max index; its cost follows the batch, not the table.
+
+        Args:
+            rows: Raw rows in ``COLUMNS`` order.
+
+        Returns:
+            The event ids that must not be inserted again.
+        """
+        ts_index = self.COLUMNS.index("event_ts")
+        timestamps = [row[ts_index] for row in rows]
+        result = self._client.query(
+            "SELECT event_id FROM raw_telemetry_events "
+            "WHERE event_ts BETWEEN {lo:DateTime64(3, 'UTC')} AND {hi:DateTime64(3, 'UTC')} "
+            "AND has({ids:Array(String)}, event_id)",
+            parameters={"lo": min(timestamps), "hi": max(timestamps), "ids": [row[0] for row in rows]},
+        )
+        return {str(event_id) for (event_id,) in result.result_rows}
+
     def insert_events(self, events: Sequence[TelemetryEventV1]) -> int:
-        """Validate, dedupe within the batch, and insert; returns the number of valid rows."""
+        """Validate, deduplicate on write and insert curated events.
+
+        Deduplication matches the S3 pull load (``fleet_ingester/02_load.sql``): first within the
+        batch, then against events already in ``raw_telemetry_events``, so the raw table and its
+        materialized views count every event once and no query needs ``FINAL``.
+
+        Args:
+            events: Telemetry events to load.
+
+        Returns:
+            Number of new rows written to ``raw_telemetry_events``.
+        """
         valid_rows: list[list[Any]] = []
         quarantine_rows: list[list[Any]] = []
         seen: set[str] = set()
@@ -169,6 +202,9 @@ class ClickHouseAnalyticalLoader:
                     ]
                 )
 
+        if valid_rows:
+            existing = self._existing_event_ids(valid_rows)
+            valid_rows = [row for row in valid_rows if row[0] not in existing]
         if valid_rows:
             self._client.insert("raw_telemetry_events", valid_rows, column_names=self.COLUMNS)
         if quarantine_rows:
