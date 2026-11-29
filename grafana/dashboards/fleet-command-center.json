@@ -292,7 +292,7 @@
       "type": "table",
       "title": "Route On-Time SLA & Tail Delay — p95 / p99 (dbt KPI)",
       "description": "kpi_route_on_time_daily: worst-performing routes ranked by 3-minute SLA adherence",
-      "gridPos": { "h": 10, "w": 14, "x": 0, "y": 12 },
+      "gridPos": { "h": 10, "w": 15, "x": 0, "y": 12 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
       "targets": [
         {
@@ -307,9 +307,14 @@
       "fieldConfig": {
         "defaults": {},
         "overrides": [
+          { "matcher": { "id": "byName", "options": "route" }, "properties": [{ "id": "custom.width", "value": 60 }] },
+          { "matcher": { "id": "byName", "options": "mode" }, "properties": [{ "id": "custom.width", "value": 68 }] },
+          { "matcher": { "id": "byName", "options": "operator" }, "properties": [{ "id": "custom.width", "value": 76 }] },
+          { "matcher": { "id": "byName", "options": "obs" }, "properties": [{ "id": "custom.width", "value": 58 }] },
           {
             "matcher": { "id": "byName", "options": "on_time_pct" },
             "properties": [
+              { "id": "custom.width", "value": 140 },
               { "id": "unit", "value": "percent" },
               { "id": "min", "value": 0 },
               { "id": "max", "value": 100 },
@@ -327,8 +332,10 @@
               { "id": "custom.cellOptions", "value": { "type": "gauge", "mode": "basic" } }
             ]
           },
-          { "matcher": { "id": "byName", "options": "p95_delay_s" }, "properties": [{ "id": "unit", "value": "s" }] },
-          { "matcher": { "id": "byName", "options": "p99_delay_s" }, "properties": [{ "id": "unit", "value": "s" }] }
+          { "matcher": { "id": "byName", "options": "p95_delay_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 95 }] },
+          { "matcher": { "id": "byName", "options": "p99_delay_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 95 }] },
+          { "matcher": { "id": "byName", "options": "severe_delays" }, "properties": [{ "id": "custom.width", "value": 105 }] },
+          { "matcher": { "id": "byName", "options": "safety_alerts" }, "properties": [{ "id": "custom.width", "value": 100 }] }
         ]
       },
       "options": { "showHeader": true, "cellHeight": "sm" },
@@ -339,7 +346,7 @@
       "type": "barchart",
       "title": "Top Predictive Maintenance Risk Vehicles (dbt KPI)",
       "description": "kpi_vehicle_maintenance_risk: vehicles prioritized for workshop inspection",
-      "gridPos": { "h": 10, "w": 10, "x": 14, "y": 12 },
+      "gridPos": { "h": 10, "w": 9, "x": 15, "y": 12 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
       "targets": [
         {

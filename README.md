@@ -7,28 +7,11 @@
 [![Airflow 3](https://img.shields.io/badge/orchestration-Airflow%203%20%2B%20Cosmos-017CEE.svg)](airflow/dags)
 [![Grafana](https://img.shields.io/badge/dashboards-Grafana%20(4%20provisioned)-F46800.svg)](grafana/dashboards)
 
-## If I Had 12 Hours to Build an AWS Data Pipeline with AI, Here Is How I Would Go About It
-
-Most people use AI to generate boilerplate Lambdas and call it a day—ending up with a fragile demo that breaks on the first duplicate event, poison pill, or AWS bill. Used well, AI compresses 3 weeks of scaffolding into 12 hours **only if you spend your human judgment on architecture, data contracts, failure modes, modeling, and FinOps**, and let AI accelerate the implementation, tests, and IaC around those invariants.
-
-Here is the exact 12-hour playbook behind this repository:
-
-| Timebox | Focus | What I Decide (Human) vs. Accelerate (AI) |
-| :--- | :--- | :--- |
-| **Hours 0–1** | **Pick a real live stream & lock the invariants** | Skip static CSVs. Connect to **Helsinki HSL HFP MQTT** (`mqtt.hsl.fi:8883` — real 1 Hz buses, trams, metros, trains, and ferries, zero auth). Define the non-negotiables upfront: deterministic `event_id` idempotency, monotonic device-twin updates, zero silent data loss, and strict separation of operational vs. analytical paths. |
-| **Hours 1–3** | **Contracts, Edge Bridge & Streaming Core** | Write versioned Pydantic v2 contracts (`TelemetryEventV1`), physical/geospatial Silver quarantine bounds, an async MQTT/chaos simulator bridge, and ARM64 Lambdas (API Gateway HTTP API → Kinesis partitioned by `vehicle_id` → DynamoDB single-table device twin with `ReportBatchItemFailures` + SQS DLQ). Back every failure mode with `moto` tests immediately. |
-| **Hours 3–5** | **Medallion Lakehouse & Self-Hosted ClickHouse** | Replace custom S3 writer Lambdas with managed **Kinesis Data Firehose** (Bronze GZIP) → S3-triggered **Curator Lambda** (Silver ZSTD Parquet + Quarantine with strict reconciliation assertions). Stand up **self-hosted ClickHouse on Graviton EC2** with hot GP3 EBS + S3 cold tiering over an S3 Gateway Endpoint (`$0` NAT egress), pull-based `s3()` ingestion, and real-time `AggregatingMergeTree` materialized views. |
-| **Hours 5–8** | **Kimball Star Schema (`dbt-clickhouse`) & Airflow 3** | Model the warehouse properly—not flat tables: `staging` → `intermediate` → conformed Kimball star schema (`dim_*`, incremental `fct_*`) → `kpi_*` → `okr_*` scored against quarterly targets with enforced contracts. Wire two self-healing **Airflow 3** DAGs (`fleet_lakehouse_ingest` on cron → asset-triggered `fleet_dbt_transform` via **Astronomer Cosmos**), isolated virtualenvs, redacted query logging, and `dag_run_log` tracking. |
-| **Hours 8–10** | **Dashboards as Code & Multi-Env Terraform + OIDC CD** | Provision **3 Grafana dashboards** (*Command Center*, *Fleet KPIs*, *Fleet OKRs*) as JSON over ClickHouse. Modularize **Terraform** (`bootstrap` + thin `dev`/`prod` roots over `modules/platform`), share one ClickHouse instance across environments via database isolation (`fleet_analytics_dev` vs. `fleet_analytics`) to avoid paying for an idle dev node, and gate `dev → prod` applies behind keyless GitHub OIDC + environment approval. |
-| **Hours 10–12** | **End-to-End Parity, Runbooks & FinOps** | Mirror the exact AWS flow locally with **Docker Compose** (LocalStack + ClickHouse + Airflow 3 + Grafana + `make e2e`), enforce strict `ruff` + `mypy` + `pytest` + `terraform validate` in CI, and write an incident/backfill runbook and unit-economics FinOps model so anyone can operate the platform at 3 AM. |
-
----
-
-### Overview
+A production-grade **real-time streaming and analytical lakehouse platform** ingesting **live 1 Hz public transit fleet telemetry** from Helsinki Region Transport's open MQTT broker (`mqtt.hsl.fi:8883` — live buses, trams, metros, commuter trains, and ferries, **zero API key required**).
 
 One Kinesis stream feeds **two decoupled paths** optimized for opposite access patterns:
 - **Operational Path (`<10 ms` point lookups):** Live **vehicle device twins** and active safety alerts in a **DynamoDB single-table design**, protected by monotonic `event_ts` conditional writes so late offline tunnel replays never overwrite newer state.
-- **Analytical Path (Medallion Lakehouse + Real-Time OLAP):** Immutable **S3 Bronze** → event-driven **S3 Silver Parquet + Quarantine** → pull-based **self-hosted ClickHouse on Graviton EC2** (hot GP3 EBS + S3 cold tier over a private S3 Gateway Endpoint) → **Kimball star schema, KPI, and OKR marts in `dbt-clickhouse`**, orchestrated by **Airflow 3 + Astronomer Cosmos** and visualized across **three provisioned Grafana dashboards**.
+- **Analytical Path (Medallion Lakehouse + Real-Time OLAP):** Immutable **S3 Bronze** → event-driven **S3 Silver Parquet + Quarantine** → pull-based **self-hosted ClickHouse on Graviton EC2** (hot GP3 EBS + S3 cold tier over a private S3 Gateway Endpoint) → **Kimball star schema, KPI, and OKR marts in `dbt-clickhouse`**, orchestrated by **3 Asset-chained Airflow 3 + Astronomer Cosmos DAGs**, documented via a **live static dbt Docs site**, and visualized across **4 provisioned Grafana dashboards** separating Engineering SRE from Business & Transit Ops.
 
 ---
 
@@ -62,8 +45,9 @@ flowchart LR
         subgraph VPC["Private VPC Subnet (Zero Public SSH · SSM Only)"]
             CH["ClickHouse on Graviton EC2<br/>GP3 EBS hot + S3 cold"] --> MV["Materialized views<br/>1m / 1h rollups"]
             subgraph OPS["Ops EC2 (docker/compose.ops.yml)"]
-                AF["Airflow 3"] -->|"asset-triggered<br/>Cosmos"| DBT["dbt-clickhouse<br/>Kimball Star + KPI + OKR"]
-                Graf["Grafana<br/>3 dashboards"]
+                AF["Airflow 3"] -->|"asset: raw_telemetry_events<br/>Cosmos"| DBT["dbt-clickhouse<br/>Kimball Star + KPI + OKR"]
+                DBT -->|"asset: clickhouse_dbt_marts<br/>fleet_dbt_docs"| Docs["dbt Docs (nginx :8085)"]
+                Graf["Grafana<br/>4 dashboards (SRE + Biz)"]
             end
         end
         Silver & Quarantine -->|"S3 Gateway Endpoint ($0 NAT)"| CH
@@ -86,8 +70,9 @@ flowchart LR
 | **5. Silver Curation & Quarantine** | S3 `ObjectCreated` → ARM64 `lakehouse_curator` Lambda → S3 Parquet | Deterministic file names from Bronze key; deduplicates by `event_id`; asserts zero silent data loss | [lakehouse_curator.py](src/fleet_telemetry/lambdas/lakehouse_curator.py), [silver_curation.py](src/fleet_telemetry/lakehouse/silver_curation.py) |
 | **6. ClickHouse S3 Pull Load** | Airflow `fleet_lakehouse_ingest` DAG → ClickHouse `s3()` | Staged, per-file exactly-once loading via `lakehouse_ingest_log`; ClickHouse reads S3 directly with its IAM role | [fleet_lakehouse_ingest.py](airflow/dags/fleet_lakehouse_ingest.py), [fleet_ingester/](airflow/include/sql/clickhouse/fleet_ingester/) |
 | **7. Real-Time Rollups** | ClickHouse `ReplacingMergeTree` + `AggregatingMergeTree` MVs | Sub-100 ms 1-minute fleet rollups (`mv_fleet_1m`) and hourly vehicle safety summaries (`mv_vehicle_health_hourly`) | [01_schema.sql](clickhouse/init/01_schema.sql), [02_tiered_storage.sql](clickhouse/aws/02_tiered_storage.sql) |
-| **8. Kimball Star, KPI & OKR Marts** | Airflow `fleet_dbt_transform` (asset-triggered Astronomer Cosmos) | Conformed dimensions & incremental facts (`insert_overwrite`), enforced contracts, generic range/grain tests | [fleet_dbt_transform.py](airflow/dags/fleet_dbt_transform.py), [dbt/README.md](airflow/include/sql/dbt/README.md) |
-| **9. Analytics Dashboards** | Provisioned Grafana (`grafana-clickhouse-datasource`) | 3 version-controlled dashboards (*Command Center*, *Fleet KPIs*, *Fleet OKRs*) querying ClickHouse only | [grafana/](grafana/) |
+| **8. Kimball Star, KPI & OKR Marts** | Airflow `fleet_dbt_transform` (asset-triggered Astronomer Cosmos) | Conformed dimensions & incremental facts (`insert_overwrite`), enforced contracts, generic range/grain tests; emits `clickhouse_dbt_marts` | [fleet_dbt_transform.py](airflow/dags/fleet_dbt_transform.py), [dbt/README.md](airflow/include/sql/dbt/README.md) |
+| **9. Static dbt Docs Catalog** | Airflow `fleet_dbt_docs` (asset-triggered) → `nginx:1.27-alpine` (`:8085`) | Runs `dbt docs generate --static` and atomically publishes catalog + interactive lineage graph without blocking mart builds | [fleet_dbt_docs.py](airflow/dags/fleet_dbt_docs.py), [fleet_dbt_docs.md](airflow/include/docs/fleet_dbt_docs.md) |
+| **10. Analytics & SRE Dashboards** | Provisioned Grafana (`grafana-clickhouse-datasource`) | 4 version-controlled dashboards separating Engineering SRE (*Platform Health & Pipeline SRE*) from Business Ops (*Command Center*, *KPIs*, *OKRs*) | [grafana/](grafana/) |
 
 ---
 
@@ -170,11 +155,32 @@ A dedicated asset-triggered DAG ([fleet_dbt_docs.py](airflow/dags/fleet_dbt_docs
 
 | View | Audience | URL (`make up`) |
 | :--- | :--- | :--- |
-| **System Architecture** | Everyone | Embedded above ([fleet-architecture.png](docs/architecture/fleet-architecture.png) · editable [system-architecture.drawio](docs/architecture/system-architecture.drawio)) |
 | **Grafana — Platform Health & Pipeline SRE** | Engineering / SRE | `http://localhost:3000/d/fleet-platform-sre` (`p50`/`p95`/`p99` lag, freshness, DQ, `dag_run_log`, active schema) |
 | **Grafana — Fleet Command Center** | Business / Transit Ops | `http://localhost:3000/d/fleet-command-center` (3m OTP SLA, `p50`/`p95`/`p99` delay, safety, maintenance risk, OKRs) |
 | **Airflow 3 — Asset-Driven DAGs & Cosmos** | Data Platform | `http://localhost:8080` (`fleet_lakehouse_ingest` → `fleet_dbt_transform` → `fleet_dbt_docs`) |
 | **dbt Docs — Static Catalog & Lineage** | Analytics / Stakeholders | `http://localhost:8085` (auto-published by `fleet_dbt_docs`) |
+
+### Engineering / SRE — Platform Health & Pipeline SRE (Grafana)
+`p50`/`p95`/`p99` streaming ingestion latency, warehouse freshness lag, Silver DQ pass rate & quarantine root causes, S3 lakehouse ingestion, Airflow `dag_run_log` SLA & duration percentiles, and active ClickHouse schema (`fleet_analytics_dev`):
+
+![Grafana Platform Health & Pipeline SRE](docs/screenshots/grafana-platform-sre.png)
+
+### Business & Transit Operations — Fleet Command Center (Grafana)
+Active transit fleet, 3-minute On-Time SLA adherence, `p50`/`p95`/`p99` worst passenger schedule delay, hourly safety incidents, worst-performing routes (`p95`/`p99` tail delay), predictive maintenance risk vehicles, and quarterly OKR attainment:
+
+![Grafana Fleet Command Center](docs/screenshots/grafana-command-center.png)
+
+### Airflow 3 — Asset-Chained DAGs & Astronomer Cosmos dbt Graph
+Three Airflow 3 DAGs chained automatically via Assets (`fleet_lakehouse_ingest` on 5m cron → `fleet_dbt_transform` on `clickhouse_raw_telemetry_events` → `fleet_dbt_docs` on `clickhouse_dbt_marts`):
+
+![Airflow 3 Asset-Chained DAGs](docs/screenshots/airflow-dags.png)
+
+![Airflow 3 fleet_dbt_transform Cosmos Graph](docs/screenshots/airflow-dbt-graph.png)
+
+### Live dbt Docs — Interactive Kimball Warehouse Lineage (`:8085`)
+End-to-end lineage from ClickHouse raw sources through staging, intermediate, Kimball star schema (`dim_*` / `fct_*`), KPI/OKR marts, and Grafana exposures:
+
+![dbt Docs Interactive Lineage Graph](docs/screenshots/dbt-docs-lineage.png)
 
 ---
 
@@ -263,13 +269,13 @@ terraform output github_variables
 │   │       ├── clickhouse/# Staged S3 ingest, stale-table cleanup & dag_run_log SQL
 │   │       └── dbt/       # dbt-clickhouse Kimball star schema, KPI & OKR marts, seeds, macros & tests
 │   └── tests/             # DagBag integrity, Cosmos rendering & plugin unit tests (`make airflow-test`)
-├── grafana/               # Provisioned ClickHouse datasource + 3 dashboards (Command Center, KPIs, OKRs)
+├── grafana/               # Provisioned ClickHouse datasource + 4 dashboards (Engineering SRE + Business Ops, KPIs, OKRs)
 ├── clickhouse/            # Schema DDL (ReplacingMergeTree + MVs), AWS S3 tiered storage XML & ALTERs
 ├── infra/terraform/       # bootstrap/ + environments/{dev,prod}/ + modules/{platform,network,streaming,dynamodb,compute,clickhouse,orchestration,observability}
 ├── docker/                # App & Airflow 3 Dockerfiles, local stack + ops Compose files, LocalStack init
 ├── scripts/               # Deterministic Lambda ARM64 bundle, ops host bundle & E2E smoke test
 ├── .github/               # CI, OIDC CD, reusable terraform-init action & Dependabot
-├── docs/                  # Architecture diagram (.png + .drawio), FinOps cost model & operational runbook
+├── docs/                  # Architecture diagram (.png + .drawio), live UI screenshots, FinOps cost model & operational runbook
 └── tests/                 # Unit, Airflow wiring, moto AWS streaming/lakehouse & ClickHouse integration tests
 ```
 

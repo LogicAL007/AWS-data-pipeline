@@ -121,7 +121,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Warehouse Freshness Lag",
+      "title": "Freshness Lag",
       "description": "Seconds since newest curated event reached ClickHouse (5m local / 15m AWS cron)",
       "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
@@ -161,7 +161,7 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Silver DQ Pass Rate · 24h",
+      "title": "Silver DQ · 24h",
       "description": "Share of Bronze events passing Silver sensor & Helsinki geo bounds",
       "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
@@ -202,8 +202,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Airflow DAG Success · 24h",
-      "description": "Percentage of DAG runs succeeding across fleet_lakehouse_ingest and fleet_dbt_transform",
+      "title": "DAG Success · 24h",
+      "description": "Percentage of DAG runs succeeding across fleet_lakehouse_ingest, fleet_dbt_transform, and fleet_dbt_docs",
       "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
       "targets": [
@@ -243,7 +243,7 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Active ClickHouse Schema",
+      "title": "ClickHouse Schema",
       "description": "Target database on shared ClickHouse host (dev: fleet_analytics_dev, prod: fleet_analytics)",
       "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
@@ -363,7 +363,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "Sensor & Edge Reliability — Offline Replays & Degraded GPS (%)",
+      "title": "Offline Replays & Degraded GPS (%)",
       "description": "Percentage of events arriving as late tunnel replays or degraded GPS fixes",
       "gridPos": { "h": 8, "w": 8, "x": 8, "y": 12 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
@@ -417,8 +417,8 @@
       "id": 12,
       "type": "table",
       "title": "Airflow DAG Run Telemetry & Duration SLA (dag_run_log)",
-      "description": "Recent runs of fleet_lakehouse_ingest and fleet_dbt_transform recorded via Airflow v2 REST API",
-      "gridPos": { "h": 8, "w": 15, "x": 0, "y": 20 },
+      "description": "Recent runs of fleet_lakehouse_ingest, fleet_dbt_transform, and fleet_dbt_docs recorded via Airflow v2 REST API",
+      "gridPos": { "h": 8, "w": 13, "x": 0, "y": 20 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
       "targets": [
         {
@@ -433,9 +433,12 @@
       "fieldConfig": {
         "defaults": {},
         "overrides": [
+          { "matcher": { "id": "byName", "options": "dag_id" }, "properties": [{ "id": "custom.width", "value": 175 }] },
+          { "matcher": { "id": "byName", "options": "run_type" }, "properties": [{ "id": "custom.width", "value": 115 }] },
           {
             "matcher": { "id": "byName", "options": "state" },
             "properties": [
+              { "id": "custom.width", "value": 85 },
               {
                 "id": "mappings",
                 "value": [
@@ -451,7 +454,8 @@
               { "id": "custom.cellOptions", "value": { "type": "color-background" } }
             ]
           },
-          { "matcher": { "id": "byName", "options": "duration_s" }, "properties": [{ "id": "unit", "value": "s" }] }
+          { "matcher": { "id": "byName", "options": "duration_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 90 }] },
+          { "matcher": { "id": "byName", "options": "start_date" }, "properties": [{ "id": "custom.width", "value": 160 }] }
         ]
       },
       "options": { "showHeader": true, "cellHeight": "sm" }
@@ -461,7 +465,7 @@
       "type": "table",
       "title": "Airflow DAG Duration Percentiles — p50 / p95 / p99",
       "description": "Execution runtime distribution per DAG over the last 7 days",
-      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 20 },
+      "gridPos": { "h": 8, "w": 11, "x": 13, "y": 20 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
       "targets": [
         {
@@ -476,10 +480,12 @@
       "fieldConfig": {
         "defaults": {},
         "overrides": [
-          { "matcher": { "id": "byName", "options": "ok_pct" }, "properties": [{ "id": "unit", "value": "percent" }] },
-          { "matcher": { "id": "byName", "options": "p50_s" }, "properties": [{ "id": "unit", "value": "s" }] },
-          { "matcher": { "id": "byName", "options": "p95_s" }, "properties": [{ "id": "unit", "value": "s" }] },
-          { "matcher": { "id": "byName", "options": "p99_s" }, "properties": [{ "id": "unit", "value": "s" }] }
+          { "matcher": { "id": "byName", "options": "dag_id" }, "properties": [{ "id": "custom.width", "value": 180 }] },
+          { "matcher": { "id": "byName", "options": "runs" }, "properties": [{ "id": "custom.width", "value": 60 }] },
+          { "matcher": { "id": "byName", "options": "ok_pct" }, "properties": [{ "id": "unit", "value": "percent" }, { "id": "custom.width", "value": 80 }] },
+          { "matcher": { "id": "byName", "options": "p50_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 90 }] },
+          { "matcher": { "id": "byName", "options": "p95_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 90 }] },
+          { "matcher": { "id": "byName", "options": "p99_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 90 }] }
         ]
       },
       "options": { "showHeader": true, "cellHeight": "sm" }
