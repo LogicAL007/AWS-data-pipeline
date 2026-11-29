@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Build dist/ops_bundle.tar.gz: everything the AWS ops host needs to run docker/compose.ops.yml
-# (Airflow image sources + DAGs + dbt project + Grafana provisioning + ClickHouse SQL).
-# Terraform (modules/orchestration) uploads it to the artifacts bucket; the host pulls it on boot.
-# The archive is deterministic (sorted entries, fixed mtimes/owners), so the S3 object and the
-# instance only change when the content does. Portable: Python stdlib instead of GNU tar flags.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

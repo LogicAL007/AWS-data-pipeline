@@ -24,10 +24,10 @@ okr           kpi_fleet_daily + okr_targets (seed) ─► okr_key_results ─►
 
 | Layer | Purpose | Materialization | Notes |
 | :--- | :--- | :--- | :--- |
-| `staging/` | Clean only: `FINAL` dedup, `''` → `NULL`, ingestion lag | view | No business rules |
+| `staging/` | Clean only: `''` → `NULL`, ingestion lag. No `FINAL`: the ingest load deduplicates on write | view | No business rules |
 | `intermediate/` | Business flags and conformed surrogate keys (event grain); vehicle × day and route × day rollups | view; the two `*_daily_activity` models are incremental | Rules and keys exist once, every mart reuses them |
-| `marts/core/` | **Kimball star schema**: `dim_date`, `dim_operator`, `dim_vehicle`, `dim_route` (type 1) and the periodic snapshot facts `fct_vehicle_daily`, `fct_route_daily` | table; facts are incremental | Facts hold surrogate keys + additive measures; dimensions hold attributes |
-| `marts/kpi/` | **KPIs** for one audience each: route on-time SLA (operations), maintenance risk (maintenance), fleet daily (management) | table | Ratios are computed here from the facts' additive sums |
+| `marts/core/` | **Kimball star schema**: `dim_date`, `dim_operator`, `dim_vehicle`, `dim_route` (type 1) and the periodic snapshot facts `fct_vehicle_daily`, `fct_route_daily` | facts: incremental `insert_overwrite`; dims: incremental `delete+insert` on the surrogate key; `dim_date`: table | Facts hold surrogate keys + additive measures; dimensions hold attributes |
+| `marts/kpi/` | **KPIs** for one audience each: route on-time SLA (operations), maintenance risk (maintenance), fleet daily (management) | table | Ratios are computed here from the facts' additive sums; the two daily KPIs are incremental |
 | `marts/okr/` | **OKRs**: each key result's period-to-date actual vs its target, rolled up to objectives | table | Targets live in [seeds/okr_targets.csv](seeds/okr_targets.csv) |
 
 All marts have **enforced contracts**: column names and ClickHouse types are a published interface
@@ -68,7 +68,8 @@ CSV; they are loaded on the next run.
   - `okr_at_risk_min_attainment_pct`: the `AT_RISK` / `OFF_TRACK` boundary.
 - **Model level** (`config()` blocks):
   - ClickHouse `order_by` and `partition_by`.
-  - The incremental models use `incremental_strategy='insert_overwrite'` with `partition_by='event_date'`.
+  - Date-partitioned models (daily intermediates, facts, daily KPIs) use `incremental_strategy='insert_overwrite'` with `partition_by='event_date'`.
+  - Dimensions use `incremental_strategy='delete+insert'` with `unique_key=<surrogate key>`: each run re-aggregates only the keys active in the window, merges them with their existing rows (so `first_seen` keeps the full history) and replaces those keys with ClickHouse lightweight deletes.
   - Each run rebuilds the last `incremental_lookback_days` days in full and swaps those day partitions in, so late or offline replays are absorbed. [`lookback_filter`](macros/lookback_filter.sql) does the filtering.
 - **Seed:** `okr_targets` with explicit ClickHouse `column_types` ([seeds/_seeds.yml](seeds/_seeds.yml)).
 - **Tests:**

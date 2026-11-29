@@ -1,5 +1,3 @@
-"""AirflowApiClient: login once, paginate, encode ids, surface HTTP errors."""
-
 from __future__ import annotations
 
 import httpx
@@ -8,14 +6,31 @@ from airflow_api_client import PAGE_SIZE, AirflowApiClient
 
 
 def make_client(handler: httpx.MockTransport) -> AirflowApiClient:
+    """Build an ``AirflowApiClient`` that talks to a mock transport.
+
+    Args:
+        handler: Mock transport that answers the client's requests.
+
+    Returns:
+        A client with test credentials.
+    """
     return AirflowApiClient("http://airflow", "admin", "secret", transport=handler)
 
 
 def test_paginates_with_one_login_and_encoded_run_id() -> None:
+    """Test that task instances are paged, the client logs in once and the run id is URL-encoded."""
     total = PAGE_SIZE * 2 + 5
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
+        """Answer the login request and serve task instances page by page.
+
+        Args:
+            request: Request sent by the client.
+
+        Returns:
+            A token response for ``/auth/token``, otherwise one page of task instances.
+        """
         seen.append(request)
         if request.url.path == "/auth/token":
             return httpx.Response(201, json={"access_token": "jwt"})
@@ -35,6 +50,7 @@ def test_paginates_with_one_login_and_encoded_run_id() -> None:
 
 
 def test_http_errors_raise() -> None:
+    """Test that an error status from the API raises ``httpx.HTTPStatusError``."""
     handler = httpx.MockTransport(lambda request: httpx.Response(401, json={"detail": "bad credentials"}))
     with make_client(handler) as api, pytest.raises(httpx.HTTPStatusError):
         api.get_task_instances("dag", "run")

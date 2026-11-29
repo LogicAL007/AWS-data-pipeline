@@ -1,6 +1,6 @@
 # One-time bootstrap (run locally by an admin, local state):
 #   - S3 bucket for Terraform remote state (versioned, encrypted, TLS-only, S3-native locking)
-#   - GitHub Actions OIDC provider (no long-lived AWS keys in GitHub)
+#   - GitHub Actions OIDC provider, created or reused (no long-lived AWS keys in GitHub)
 #   - Per-environment IAM roles:
 #       <prefix>-<env>-tf-plan  : read-only, assumable from pull requests and the env's jobs
 #       <prefix>-<env>-tf-apply : deploy rights, assumable ONLY by jobs bound to the GitHub
@@ -81,10 +81,24 @@ resource "aws_s3_bucket_policy" "state_tls_only" {
 }
 
 # ---------------------------------------------------------------- GitHub OIDC
+# An AWS account can hold only one provider per URL: create it, or reuse the one another project
+# already created (create_github_oidc_provider = false). Either way, the roles below trust it.
 resource "aws_iam_openid_connect_provider" "github" {
+  count           = var.create_github_oidc_provider ? 1 : 0
   url             = "https://token.actions.githubusercontent.com"
   client_id_list  = ["sts.amazonaws.com"]
   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+}
+
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.create_github_oidc_provider ? 0 : 1
+  url   = "https://token.actions.githubusercontent.com"
+}
+
+locals {
+  github_oidc_provider_arn = (var.create_github_oidc_provider
+    ? aws_iam_openid_connect_provider.github[0].arn
+  : data.aws_iam_openid_connect_provider.github[0].arn)
 }
 
 data "aws_iam_policy_document" "plan_trust" {
@@ -93,7 +107,7 @@ data "aws_iam_policy_document" "plan_trust" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [local.github_oidc_provider_arn]
     }
     condition {
       test     = "StringEquals"
@@ -117,7 +131,7 @@ data "aws_iam_policy_document" "apply_trust" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [local.github_oidc_provider_arn]
     }
     condition {
       test     = "StringEquals"
@@ -164,6 +178,37 @@ resource "aws_iam_role_policy" "plan_state" {
   name     = "terraform-state"
   role     = aws_iam_role.plan[each.key].id
   policy   = data.aws_iam_policy_document.state_access[each.key].json
+}
+
+data "aws_iam_policy_document" "plan_decrypt" {
+  for_each = toset(var.environments)
+  statement {
+    sid       = "DecryptOwnEnvironmentSsmSecrets"
+    actions   = ["kms:Decrypt"]
+    resources = ["arn:aws:kms:${var.aws_region}:${data.aws_caller_identity.current.account_id}:key/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.aws_region}.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Environment"
+      values   = [each.key]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = ["fleet-telemetry-platform"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "plan_decrypt" {
+  for_each = toset(var.environments)
+  name     = "terraform-plan-ssm-decrypt"
+  role     = aws_iam_role.plan[each.key].id
+  policy   = data.aws_iam_policy_document.plan_decrypt[each.key].json
 }
 
 resource "aws_iam_role" "apply" {

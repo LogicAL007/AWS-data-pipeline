@@ -1,5 +1,3 @@
-"""AWS lakehouse path under moto: curator Lambda, local runtime emulators, full API -> Silver flow."""
-
 from __future__ import annotations
 
 import gzip
@@ -22,22 +20,38 @@ FIXTURE_PATH = Path(__file__).parents[1] / "fixtures" / "hsl_sample_events.jsonl
 
 
 def _list_keys(s3: object, prefix: str) -> list[str]:
+    """List object keys under a prefix of the test bucket.
+
+    Args:
+        s3: boto3 S3 client backed by moto.
+        prefix: Key prefix.
+
+    Returns:
+        The matching keys, sorted.
+    """
     resp = s3.list_objects_v2(Bucket=BUCKET, Prefix=prefix)  # type: ignore[attr-defined]
     return sorted(o["Key"] for o in resp.get("Contents", []))
 
 
 def _s3_event(key: str) -> dict[str, object]:
+    """Build an S3 ``ObjectCreated`` notification for one object in the test bucket.
+
+    Args:
+        key: Object key, as S3 would send it.
+
+    Returns:
+        The notification event.
+    """
     return {"Records": [{"s3": {"bucket": {"name": BUCKET}, "object": {"key": key}}}]}
 
 
 def test_curator_lambda_is_idempotent_and_reconciles(aws_env: AwsEnv, lambda_ctx: DummyLambdaContext) -> None:
+    """Test that the curator handles undelimited and URL-encoded Bronze input, deduplicates, quarantines, reconciles and is idempotent."""
     events = list(stream_fixture_file(FIXTURE_PATH, refresh_timestamps=True))
-    # Firehose without delimiters + a duplicate + a contract-violating record
     body = "".join(e.to_kinesis_payload() for e in [events[0], *events]) + '{"vehicle_id": 1}'
     key = "bronze/hsl_hfp/dt=2026-06-06/hr=12/fleet-bronze-1-2026-06-06-12-00-00-abc.jsonl.gz"
     aws_env.s3.put_object(Bucket=BUCKET, Key=key, Body=gzip.compress(body.encode()))  # type: ignore[attr-defined]
 
-    # S3 notifications URL-encode keys ("=" -> "%3D")
     encoded_key = key.replace("=", "%3D")
     result = lakehouse_curator.lambda_handler(_s3_event(encoded_key), lambda_ctx)
     curated = result["curated"][0]
@@ -57,12 +71,12 @@ def test_curator_lambda_is_idempotent_and_reconciles(aws_env: AwsEnv, lambda_ctx
     assert quarantine.schema.equals(QUARANTINE_SCHEMA)
     assert quarantine.column("quarantine_reasons").to_pylist() == [["MISSING_COORDINATES"]]
 
-    # Redelivered notification overwrites the same objects instead of duplicating them
     lakehouse_curator.lambda_handler(_s3_event(key), lambda_ctx)
     assert _list_keys(aws_env.s3, "silver/telemetry/") == silver_keys
 
 
 def test_curator_ignores_non_bronze_objects(aws_env: AwsEnv, lambda_ctx: DummyLambdaContext) -> None:
+    """Test that the curator ignores objects outside the Bronze prefix."""
     assert lakehouse_curator.lambda_handler(_s3_event("bronze/errors/x.gz"), lambda_ctx) == {"curated": []}
 
 
@@ -86,17 +100,14 @@ def test_local_api_and_stream_worker_run_the_aws_flow(aws_env: AwsEnv) -> None:
     bronze_key = worker.run_cycle(force_flush=True)
     assert bronze_key is not None and bronze_key.startswith("bronze/hsl_hfp/dt=")
 
-    # Device twins written by the real twin consumer handler
     repo = DeviceTwinRepository(table_name="fleet_device_twin", region_name="eu-west-1")
     vehicle_ids = sorted({e.vehicle_id for e in events})
     twins = [t for t in (repo.get_vehicle_twin(v) for v in vehicle_ids) if t is not None]
     assert len(twins) == 6
 
-    # Silver produced by the real curator handler from the Firehose-style object
     assert worker.stats["silver_rows"] > 0
     assert _list_keys(aws_env.s3, "silver/telemetry/")
 
-    # Read path through the API emulator (path parameters extracted like API Gateway)
     status, _, twin_body = api_server.invoke("GET", f"/v1/vehicles/{twins[0]['vehicle_id']}/twin", None)
     assert status == 200
     assert json.loads(twin_body)["twin"]["vehicle_id"] == twins[0]["vehicle_id"]

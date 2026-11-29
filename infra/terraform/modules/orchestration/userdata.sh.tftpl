@@ -45,10 +45,12 @@ FLEET_RAW_EVENTS_ASSET_URI=clickhouse://${clickhouse_database}/raw_telemetry_eve
 FLEET_DBT_MARTS_ASSET_NAME=clickhouse_dbt_marts
 FLEET_DBT_MARTS_ASSET_URI=clickhouse://${clickhouse_database}/dbt_marts
 FLEET_INGEST_SCHEDULE="${ingest_schedule}"
+FLEET_TRANSFORM_SCHEDULE="${transform_schedule}"
 FLEET_SQL_DIR=/opt/airflow/include/sql/clickhouse
 DBT_PROJECT_DIR=/opt/airflow/include/sql/dbt
 DBT_BIN=/opt/dbt-venv/bin/dbt
 DBT_DOCS_OUT_DIR=/opt/airflow/dbt_docs
+DBT_SEND_ANONYMOUS_USAGE_STATS=false
 # Plain HTTP 8123 inside the private VPC; switch to prod when ClickHouse TLS (8443) is enabled
 DBT_TARGET=dev
 FLEET_DOCS_DIR=/opt/airflow/include/docs

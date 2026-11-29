@@ -89,12 +89,21 @@ S3 Bronze is immutable, and both ClickHouse (`ReplacingMergeTree(ingested_ts)`) 
    (yesterday/today) are picked up by the next `fleet_lakehouse_ingest` run (trigger it from the
    Airflow UI). For older event dates, run the break-glass script on the ClickHouse host with a wider
    window: set `DT_GLOB='{2026-06-05,2026-06-06,2026-06-07}'` in `/opt/fleet/silver_ingest.sh`. To
-   re-load a file that was already loaded, first delete its row from `lakehouse_ingest_log`.
+   re-load a file that was already loaded, first delete its row from `lakehouse_ingest_log`. Re-loading
+   is safe: the load deduplicates on write (sort-key anti-join), so it only inserts events that are
+   not already in `raw_telemetry_events`, and the materialized views never see a duplicate.
 3. Rebuild the incremental dbt models (dates older than `incremental_lookback_days` need a full refresh):
    ```bash
    uvx --from 'dbt-core~=1.12.0' --with 'dbt-clickhouse~=1.10.0' dbt build --project-dir airflow/include/sql/dbt --profiles-dir airflow/include/sql/dbt \
        --full-refresh --select tag:intermediate tag:marts
    ```
+   Or let Airflow do it: trigger `fleet_dbt_transform` with the `force` param set to `true` (no full
+   refresh; covers dates inside the lookback window).
+4. If rows ever reached `raw_telemetry_events` twice (before write-time dedup, or through the direct
+   push loader), the 1-minute and hourly rollups over-count, because materialized views fire on every
+   insert. Rebuild them from the deduplicated raw table: `OPTIMIZE TABLE raw_telemetry_events FINAL`,
+   `TRUNCATE` `agg_fleet_1m` and `agg_vehicle_health_hourly`, then re-run each view's `SELECT` from
+   `clickhouse/init/01_schema.sql` as `INSERT INTO <agg table> SELECT ... FROM raw_telemetry_events`.
 
 ---
 

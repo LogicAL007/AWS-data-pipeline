@@ -1,5 +1,3 @@
-"""get_clickhouse_client: configured from the environment and always closed."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -10,10 +8,19 @@ import pytest
 
 
 def test_configures_from_env_and_closes_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test that the client is configured from environment variables and closed even when a query fails."""
     seen: dict[str, Any] = {}
     closed: list[bool] = []
 
     def fake_get_client(**kwargs: Any) -> SimpleNamespace:
+        """Record the connection arguments and return a stand-in client.
+
+        Args:
+            **kwargs: Arguments the plugin passed to ``clickhouse_connect.get_client``.
+
+        Returns:
+            A fake client whose ``close`` call is recorded.
+        """
         seen.update(kwargs)
         return SimpleNamespace(close=lambda: closed.append(True), command=print, query=print)
 
@@ -32,6 +39,7 @@ def test_configures_from_env_and_closes_on_error(monkeypatch: pytest.MonkeyPatch
 def test_queries_are_logged_unformatted_and_redacted(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Test that queries run unchanged while the log shows them unformatted, with parameters filled in and S3 keys redacted."""
     ran: list[str] = []
     fake = SimpleNamespace(close=lambda: None, command=lambda q, **k: ran.append(q), query=lambda q, **k: ran.append(q))
     monkeypatch.setattr(clickhouse_client.clickhouse_connect, "get_client", lambda **_: fake)
@@ -42,8 +50,8 @@ def test_queries_are_logged_unformatted_and_redacted(
         client.command("select a   ,b from s3('u', 'AKIAKEY', 'topsecret', 'Parquet')")
         client.command("INSERT INTO t (a) VALUES (%(a)s)", parameters={"a": "x"})
 
-    assert "topsecret" in ran[0]  # executed unchanged
+    assert "topsecret" in ran[0]
     logged = caplog.text
-    assert "select a   ,b" in logged  # not reformatted
+    assert "select a   ,b" in logged
     assert "topsecret" not in logged and "[REDACTED]" in logged
     assert "VALUES ('x')" in logged

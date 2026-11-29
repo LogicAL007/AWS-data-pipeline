@@ -1,9 +1,18 @@
-{{ config(order_by='(event_date, operator_id, transport_mode, route_short_name)') }}
+{{
+    config(
+        materialized='incremental',
+        incremental_strategy='insert_overwrite',
+        partition_by='event_date',
+        order_by='(event_date, operator_id, transport_mode, route_short_name)',
+    )
+}}
 
 -- KPI (operations): daily route on-time performance against the 3-minute SLA (var
 -- `late_threshold_sec`) and safety. Grain: one row per route per UTC day.
+-- Incremental: only the trailing `incremental_lookback_days` day partitions are rebuilt.
 WITH facts AS (
     SELECT * FROM {{ ref('fct_route_daily') }}
+    {{ lookback_filter('event_date') }}
 ),
 
 routes AS (

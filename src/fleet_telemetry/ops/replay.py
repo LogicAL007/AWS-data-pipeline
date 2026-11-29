@@ -1,12 +1,3 @@
-"""Operational Replay & DLQ Redrive CLI (`fleet-replay`).
-
-Enables safe, idempotent recovery:
-  1. `bronze-replay`: Replays a date partition (`dt=YYYY-MM-DD`) from immutable Bronze
-     back through Silver curation or Kinesis (safe because `event_id` deduplication
-     and DynamoDB monotonic timestamp guards prevent duplicates or state regressions).
-  2. `dlq-inspect`: Peeks poison pills in the SQS Dead-Letter Queue with failure counts.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -83,6 +74,14 @@ def inspect_sqs_dlq(queue_url: str, max_messages: int = 10) -> list[dict[str, ob
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Replay a Bronze partition or inspect the DLQ (``fleet-replay``).
+
+    Args:
+        argv: Command-line arguments; ``None`` reads ``sys.argv``.
+
+    Returns:
+        Process exit code.
+    """
     configure_logging()
     parser = argparse.ArgumentParser(prog="fleet-replay", description="Bronze replay and DLQ triage CLI.")
     sub = parser.add_subparsers(dest="command", required=True)

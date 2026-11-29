@@ -1,17 +1,3 @@
-"""Local stream worker emulating the AWS managed integrations (`fleet-local-worker`).
-
-Per poll cycle it:
-  1. Reads each Kinesis shard (LocalStack) and invokes `twin_consumer.lambda_handler` with a
-     Kinesis event — emulating the event source mapping, including partial-batch retries
-     (`ReportBatchItemFailures`, `maximum_retry_attempts`) and the on-failure SQS destination.
-  2. Buffers the same records with a newline delimiter and flushes GZIP objects to
-     `s3://<bucket>/bronze/hsl_hfp/dt=YYYY-MM-DD/hr=HH/` — emulating Firehose.
-  3. Invokes `lakehouse_curator.lambda_handler` with an S3 ObjectCreated event for each flushed
-     object — emulating the S3 bucket notification.
-S3 Silver -> ClickHouse loading is not emulated here: Airflow owns it, locally and in AWS
-(airflow/dags/fleet_lakehouse_ingest.py).
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -44,18 +30,33 @@ class FirehoseBuffer:
     opened_at: float = field(default_factory=time.monotonic)
 
     def add(self, data: bytes) -> None:
+        """Add a record, ending it with a newline as Firehose ``AppendDelimiterToRecord`` does.
+
+        Args:
+            data: Record bytes from Kinesis.
+        """
         if not self.records:
             self.opened_at = time.monotonic()
-        record = data if data.endswith(b"\n") else data + b"\n"  # AppendDelimiterToRecord
+        record = data if data.endswith(b"\n") else data + b"\n"
         self.records.append(record)
         self.size += len(record)
 
     def should_flush(self) -> bool:
+        """Check whether the buffer has reached its size or age limit.
+
+        Returns:
+            ``True`` if it holds records and is full or older than ``max_age_sec``.
+        """
         return bool(self.records) and (
             self.size >= self.max_bytes or time.monotonic() - self.opened_at >= self.max_age_sec
         )
 
     def drain(self) -> bytes:
+        """Empty the buffer.
+
+        Returns:
+            All buffered records joined together.
+        """
         payload = b"".join(self.records)
         self.records, self.size = [], 0
         return payload
@@ -73,6 +74,18 @@ class LocalStreamWorker:
         batch_size: int = 100,
         starting_position: str = "TRIM_HORIZON",
     ) -> None:
+        """Create a worker that emulates the AWS managed integrations locally.
+
+        Args:
+            settings: Application settings (stream, bucket and DLQ names).
+            kinesis: boto3 Kinesis client.
+            s3: boto3 S3 client.
+            sqs: Optional boto3 SQS client for the failure destination.
+            firehose_buffer: Optional buffer; defaults to Firehose-like size and age limits.
+            max_retry_attempts: Twin consumer retries before records go to the DLQ.
+            batch_size: Maximum records per ``GetRecords`` call.
+            starting_position: Shard iterator type used for new shards.
+        """
         self._settings = settings
         self._kinesis = kinesis
         self._s3 = s3
@@ -84,8 +97,8 @@ class LocalStreamWorker:
         self._iterators: dict[str, str] = {}
         self.stats = {"kinesis_records": 0, "bronze_objects": 0, "silver_rows": 0, "dlq_records": 0}
 
-    # ---------------------------------------------------------------- Kinesis -> twin consumer
     def _init_iterators(self) -> None:
+        """Open a shard iterator for every shard that does not have one yet."""
         shards = self._kinesis.list_shards(StreamName=self._settings.kinesis_stream_name)["Shards"]
         for shard in shards:
             shard_id = shard["ShardId"]
@@ -98,6 +111,15 @@ class LocalStreamWorker:
 
     @staticmethod
     def _to_lambda_record(record: dict[str, Any], shard_id: str) -> dict[str, Any]:
+        """Convert a Kinesis ``GetRecords`` record into a Lambda event record.
+
+        Args:
+            record: Record from ``GetRecords``.
+            shard_id: Shard the record came from.
+
+        Returns:
+            Record shaped like a Kinesis event source mapping delivers it.
+        """
         return {
             "eventSource": "aws:kinesis",
             "eventID": f"{shard_id}:{record['SequenceNumber']}",
@@ -109,6 +131,14 @@ class LocalStreamWorker:
         }
 
     def _invoke_twin_consumer(self, lambda_records: list[dict[str, Any]]) -> None:
+        """Invoke the twin consumer Lambda with ``ReportBatchItemFailures`` semantics.
+
+        After a partial failure the batch is retried from the first failed sequence number; records
+        still failing after the last attempt go to the failure destination.
+
+        Args:
+            lambda_records: Records in Lambda event format.
+        """
         pending = lambda_records
         for attempt in range(self._max_retry_attempts + 1):
             ctx = LocalLambdaContext(function_name="fleet-local-twin-consumer", aws_request_id=uuid.uuid4().hex)
@@ -116,7 +146,6 @@ class LocalStreamWorker:
             failed_ids = {f["itemIdentifier"] for f in resp.get("batchItemFailures", [])}
             if not failed_ids:
                 return
-            # ReportBatchItemFailures semantics: retry from the first failed sequence number
             first_failed = min(
                 i for i, r in enumerate(pending) if r["kinesis"]["sequenceNumber"] in failed_ids
             )
@@ -125,6 +154,13 @@ class LocalStreamWorker:
         self._send_to_failure_destination(pending)
 
     def _send_to_failure_destination(self, records: list[dict[str, Any]]) -> None:
+        """Send records that exhausted their retries to the SQS dead-letter queue.
+
+        Without an SQS client or DLQ URL the records are logged and dropped.
+
+        Args:
+            records: Records in Lambda event format.
+        """
         if self._sqs is None or not self._settings.sqs_dlq_url:
             logger.error("Dropping %d records after retries: no DLQ configured", len(records))
             return
@@ -143,6 +179,11 @@ class LocalStreamWorker:
         self.stats["dlq_records"] += len(records)
 
     def poll_kinesis_once(self) -> int:
+        """Read one batch from every shard, update twins and buffer the records for Bronze.
+
+        Returns:
+            Number of records read.
+        """
         self._init_iterators()
         total = 0
         for shard_id, iterator in list(self._iterators.items()):
@@ -158,8 +199,15 @@ class LocalStreamWorker:
         self.stats["kinesis_records"] += total
         return total
 
-    # ---------------------------------------------------------------- Firehose -> S3 -> curator
     def flush_bronze(self, force: bool = False) -> str | None:
+        """Write the buffer to S3 Bronze as gzip JSON lines and run the curator on it.
+
+        Args:
+            force: Flush any buffered records even if the size and age limits are not reached.
+
+        Returns:
+            The Bronze object key, or ``None`` if nothing was written.
+        """
         if not (self._buffer.should_flush() or (force and self._buffer.records)):
             return None
         now = datetime.now(UTC)
@@ -194,6 +242,16 @@ class LocalStreamWorker:
 
 
 def _wait_for_stream(kinesis: Any, stream_name: str, timeout_sec: float = 120.0) -> None:
+    """Block until the Kinesis stream exists and is ``ACTIVE``.
+
+    Args:
+        kinesis: boto3 Kinesis client.
+        stream_name: Stream to wait for.
+        timeout_sec: Maximum time to wait.
+
+    Raises:
+        RuntimeError: If the stream is missing or not active when the timeout expires.
+    """
     deadline = time.monotonic() + timeout_sec
     while True:
         try:
@@ -209,6 +267,14 @@ def _wait_for_stream(kinesis: Any, stream_name: str, timeout_sec: float = 120.0)
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the local stream worker until interrupted (``fleet-local-worker``).
+
+    Args:
+        argv: Command-line arguments; ``None`` reads ``sys.argv``.
+
+    Returns:
+        Process exit code.
+    """
     parser = argparse.ArgumentParser(prog="fleet-local-worker", description="Local AWS managed-integration emulator.")
     parser.add_argument("--poll-interval-sec", type=float, default=1.0)
     parser.add_argument("--firehose-interval-sec", type=float, default=15.0)

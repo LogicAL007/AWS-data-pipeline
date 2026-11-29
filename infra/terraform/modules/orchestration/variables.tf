@@ -72,6 +72,11 @@ variable "fleet_ingest_schedule" {
   default = "*/15 * * * *"
 }
 
+variable "fleet_transform_schedule" {
+  type    = string
+  default = "*/15 * * * *"
+}
+
 variable "log_level" {
   type    = string
   default = "INFO"

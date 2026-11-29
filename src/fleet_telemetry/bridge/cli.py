@@ -1,5 +1,3 @@
-"""CLI entrypoint (`fleet-bridge`) to stream live HSL MQTT or simulated data into the platform."""
-
 from __future__ import annotations
 
 import argparse
@@ -47,6 +45,11 @@ def run_bridge(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
+    """Build the ``fleet-bridge`` command-line parser.
+
+    Returns:
+        Parser for the source, sink, event-count and duration options.
+    """
     parser = argparse.ArgumentParser(
         prog="fleet-bridge",
         description="Stream live Helsinki HSL MQTT telemetry (or fixtures/simulation) into the AWS/Lakehouse pipeline.",
@@ -82,6 +85,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Stream telemetry from the chosen source into the chosen sink.
+
+    Args:
+        argv: Command-line arguments; ``None`` reads ``sys.argv``.
+
+    Returns:
+        Process exit code: 0 when every event was accepted.
+    """
     args = build_arg_parser().parse_args(argv)
     settings = get_settings()
     configure_logging(settings)
@@ -116,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
 
         ch_loader: ClickHouseAnalyticalLoader | None = None
         if args.clickhouse == "on":
-            ch_loader = ClickHouseAnalyticalLoader.from_settings(settings)  # fail fast if down
+            ch_loader = ClickHouseAnalyticalLoader.from_settings(settings)
         elif args.clickhouse == "auto":
             ch_loader = try_build_clickhouse_loader(settings)
         logger.info("Local lakehouse sink (ClickHouse loading: %s)", "on" if ch_loader else "off")

@@ -1,5 +1,3 @@
-"""Parser converting raw Helsinki HSL HFP v2 MQTT topic + JSON into canonical events."""
-
 from __future__ import annotations
 
 import json
@@ -12,9 +10,6 @@ from fleet_telemetry.contracts.events import (
     compute_event_id,
 )
 
-# HSL HFP v2 topic structure:
-# /hfp/v2/journey/ongoing/{event_type}/{transport_mode}/{operator_id}/{vehicle_number}/
-# {route_id}/{direction_id}/{headsign}/{start_time}/{next_stop}/{geohash_level}/{geohash}/...
 _MODE_MAP: dict[str, TransportMode] = {
     "bus": TransportMode.BUS,
     "tram": TransportMode.TRAM,
@@ -29,11 +24,18 @@ _MODE_MAP: dict[str, TransportMode] = {
 def parse_hsl_topic(topic: str) -> dict[str, str | None]:
     """Extract structured metadata fields from an HSL HFP v2 MQTT topic path."""
     parts = [segment for segment in topic.strip().split("/") if segment]
-    # Expected prefix: ["hfp", "v2", "journey", "ongoing", event_type, mode, oper, veh, route, dir, headsign, ...]
     if len(parts) < 8 or parts[0] != "hfp":
         return {}
 
     def _get(idx: int) -> str | None:
+        """Return one topic segment, treating empty and wildcard segments as missing.
+
+        Args:
+            idx: Segment index within the topic.
+
+        Returns:
+            The segment, or ``None`` if it is absent, empty, ``+`` or ``#``.
+        """
         if idx >= len(parts):
             return None
         val = parts[idx]
@@ -65,7 +67,6 @@ def parse_hsl_message(
     )
 
     topic_meta = parse_hsl_topic(topic)
-    # HSL wraps payload inside a single top-level key like {"VP": {...}} or {"DOO": {...}}
     if len(raw_obj) == 1:
         top_key, body = next(iter(raw_obj.items()))
         if isinstance(body, dict):

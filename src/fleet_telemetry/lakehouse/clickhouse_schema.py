@@ -1,10 +1,3 @@
-"""Apply ClickHouse DDL files statement-by-statement (`fleet-ch-migrate`).
-
-The ClickHouse HTTP interface executes one statement per request, so SQL files are split on
-statement-terminating semicolons and sent individually. Used by CI and workstations; the Docker
-image and EC2 cloud-init use `clickhouse-client --multiquery` against the same files.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -82,6 +75,14 @@ def apply_schema_dir(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Apply ClickHouse DDL files to the target database (``fleet-ch-migrate``).
+
+    Args:
+        argv: Command-line arguments; ``None`` reads ``sys.argv``.
+
+    Returns:
+        Process exit code.
+    """
     configure_logging()
     parser = argparse.ArgumentParser(prog="fleet-ch-migrate", description="Apply ClickHouse DDL files.")
     parser.add_argument("--schema-dir", type=Path, default=DEFAULT_SCHEMA_DIR)

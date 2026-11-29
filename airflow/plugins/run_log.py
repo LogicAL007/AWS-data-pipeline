@@ -8,6 +8,14 @@ FAILED_STATES = {"failed", "upstream_failed"}
 
 
 def _parse(value: str | None) -> datetime | None:
+    """Parse an ISO-8601 timestamp from the Airflow API into an aware UTC datetime.
+
+    Args:
+        value: Timestamp string, or ``None`` when the API has no value yet.
+
+    Returns:
+        The timestamp in UTC, or ``None`` if ``value`` is empty.
+    """
     return datetime.fromisoformat(value).astimezone(UTC) if value else None
 
 

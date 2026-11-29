@@ -1,5 +1,3 @@
-"""One run-log row per DAG run."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -12,6 +10,7 @@ NOW = datetime(2026, 11, 29, 3, 36, 30, tzinfo=UTC)
 
 
 def test_successful_run_row() -> None:
+    """Test the run-log row for a run whose tasks all succeeded or were skipped."""
     tasks = [{"task_id": "start", "state": "success"}, {"task_id": "load", "state": "skipped"},
              {"task_id": "log_run", "state": "running"}, {"task_id": "end", "state": None}]
     row = build_run_row(DAG_RUN, tasks, exclude={"log_run", "end"}, now=NOW)
@@ -23,6 +22,7 @@ def test_successful_run_row() -> None:
 
 
 def test_failed_tasks_mark_the_run_failed() -> None:
+    """Test that failed and upstream-failed tasks mark the run failed and are listed in sorted order."""
     tasks = [{"task_id": "b", "state": "upstream_failed"}, {"task_id": "a", "state": "failed"},
              {"task_id": "end", "state": "failed"}]
     row = build_run_row(DAG_RUN, tasks, exclude={"end"}, now=NOW)

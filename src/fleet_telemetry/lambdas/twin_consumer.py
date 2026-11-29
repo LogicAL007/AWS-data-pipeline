@@ -1,14 +1,3 @@
-"""Kinesis consumer Lambda updating the DynamoDB Single-Table Device Twin.
-
-Reliability patterns implemented:
-  - Partial batch failure reporting (`ReportBatchItemFailures`) so a single poison pill
-    never stalls an entire Kinesis shard.
-  - Poison-pill routing to an SQS Dead-Letter Queue (DLQ) with structured error metadata.
-  - Conditional monotonic timestamp writes so late offline edge replays never overwrite
-    newer live device-twin state.
-  - Structured JSON logging, X-Ray tracing, and EMF metrics via AWS Lambda Powertools.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -33,6 +22,11 @@ _sqs_client: Any | None = None
 
 
 def _get_twin_repo() -> DeviceTwinRepository:
+    """Return the device twin repository, creating it on first use.
+
+    Returns:
+        Repository configured from ``DYNAMODB_TABLE_NAME``, ``AWS_REGION`` and ``AWS_ENDPOINT_URL``.
+    """
     global _twin_repo
     if _twin_repo is None:
         _twin_repo = DeviceTwinRepository(
@@ -44,6 +38,11 @@ def _get_twin_repo() -> DeviceTwinRepository:
 
 
 def _get_sqs_client() -> Any:
+    """Return the SQS client, creating it on first use and reusing it across invocations.
+
+    Returns:
+        boto3 SQS client for ``AWS_REGION`` and ``AWS_ENDPOINT_URL``.
+    """
     global _sqs_client
     if _sqs_client is None:
         _sqs_client = boto3.client(
@@ -62,6 +61,16 @@ def reset_clients() -> None:
 
 
 def _send_to_dlq(raw_record: dict[str, Any], error_type: str, error_detail: str) -> bool:
+    """Send a poison-pill Kinesis record to the dead-letter queue with its error.
+
+    Args:
+        raw_record: Kinesis record from the Lambda event.
+        error_type: Short error category.
+        error_detail: Error message.
+
+    Returns:
+        ``True`` if the record reached the DLQ; ``False`` if no DLQ is configured or the send failed.
+    """
     dlq_url = os.environ.get("SQS_DLQ_URL")
     if not dlq_url:
         return False
@@ -76,8 +85,6 @@ def _send_to_dlq(raw_record: dict[str, Any], error_type: str, error_detail: str)
     try:
         _get_sqs_client().send_message(QueueUrl=dlq_url, MessageBody=json.dumps(envelope))
     except Exception:
-        # DLQ unavailable: report the record as failed so Lambda retries / bisects it
-        # instead of crashing the whole batch or silently dropping the poison pill.
         logger.exception("Failed to route poison pill to DLQ", extra={"sequence_number": envelope["sequence_number"]})
         return False
     metrics.add_metric(name="PoisonPillsRoutedToDLQ", unit=MetricUnit.Count, value=1)
@@ -96,7 +103,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, list[dict[s
         seq_num = str(record.get("kinesis", {}).get("sequenceNumber", ""))
         raw_b64 = record.get("kinesis", {}).get("data", "")
 
-        # 1. Decode & validate contract (permanent errors go to DLQ, NOT retried forever)
         try:
             decoded_bytes = base64.b64decode(raw_b64)
             telemetry = TelemetryEventV1.model_validate_json(decoded_bytes.decode("utf-8"))
@@ -110,7 +116,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, list[dict[s
                 batch_item_failures.append({"itemIdentifier": seq_num})
             continue
 
-        # 2. Monotonic upsert into DynamoDB Single-Table Device Twin (transient errors retried)
         try:
             outcome = repo.upsert_vehicle_twin(telemetry)
             if outcome["updated"]:

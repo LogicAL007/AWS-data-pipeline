@@ -1,11 +1,3 @@
-"""Centralized application settings.
-
-Precedence (highest first): process environment variables -> `.env` in the working directory ->
-the defaults below. Defaults target the zero-Docker local mode, so `.env` is optional; see
-`.env.example` for every variable. Lambdas in AWS get their configuration from the environment
-variables Terraform sets and their credentials from the execution role.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -31,8 +23,6 @@ class Settings(BaseSettings):
     environment: str = Field(default="local")
     log_level: LogLevel = Field(default="INFO")
 
-    # AWS / LocalStack. Static keys are only for LocalStack; leave them unset for real AWS so the
-    # default credential chain (SSO profile, OIDC role, instance profile) is used.
     aws_region: str = Field(default="eu-west-1")
     aws_endpoint_url: str | None = Field(default=None)
     aws_access_key_id: str | None = Field(default=None)
@@ -42,31 +32,32 @@ class Settings(BaseSettings):
     s3_lakehouse_bucket: str = Field(default="fleet-telemetry-lakehouse")
     sqs_dlq_url: str | None = Field(default=None)
 
-    # Ingestion API (API Gateway in AWS; `fleet-local-api` in Docker Compose)
     ingest_api_url: str = Field(default="http://localhost:8000")
 
-    # HSL Live MQTT Broker (Helsinki Region Transport HFP v2)
     hsl_mqtt_host: str = Field(default="mqtt.hsl.fi")
     hsl_mqtt_port: int = Field(default=8883)
     hsl_mqtt_topic: str = Field(default="/hfp/v2/journey/ongoing/vp/#")
 
-    # ClickHouse
     clickhouse_host: str = Field(default="localhost")
     clickhouse_port: int = Field(default=8123)
     clickhouse_user: str = Field(default="fleet_admin")
     clickhouse_password: SecretStr = Field(default=SecretStr("fleet_local_dev"))
     clickhouse_database: str = Field(default="fleet_analytics_dev")
-    # How the ClickHouse *server* reaches the lakehouse bucket for S3 pull ingestion.
-    # Unset in AWS (virtual-hosted S3 URL + EC2 instance profile); LocalStack in Docker Compose.
     clickhouse_s3_endpoint: str | None = Field(default=None)
     clickhouse_s3_access_key: str | None = Field(default=None)
     clickhouse_s3_secret_key: SecretStr | None = Field(default=None)
 
-    # Local zero-Docker lakehouse storage directory
     local_lakehouse_dir: Path = Field(default=Path("data/lakehouse"))
 
-    # ------------------------------------------------------------------ helpers
     def _aws_kwargs(self) -> dict[str, Any]:
+        """Build the keyword arguments shared by every boto3 client.
+
+        Static keys are passed only when both the key id and the secret are set; otherwise boto3
+        falls back to its default credential chain.
+
+        Returns:
+            ``region_name``, ``endpoint_url`` and, if both are set, the static access keys.
+        """
         kwargs: dict[str, Any] = {"region_name": self.aws_region, "endpoint_url": self.aws_endpoint_url}
         secret = self.aws_secret_access_key.get_secret_value() if self.aws_secret_access_key else ""
         if self.aws_access_key_id and secret:
@@ -100,6 +91,11 @@ class Settings(BaseSettings):
 
     @property
     def clickhouse_s3_secret(self) -> str | None:
+        """Return the S3 secret key ClickHouse uses for the lakehouse bucket.
+
+        Returns:
+            The secret as plain text, or ``None`` when it is unset or empty.
+        """
         value = self.clickhouse_s3_secret_key.get_secret_value() if self.clickhouse_s3_secret_key else ""
         return value or None
 

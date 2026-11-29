@@ -8,7 +8,10 @@ sources:
       lakehouse by the pull ingestion (Airflow fleet_lakehouse_ingest, include/sql/clickhouse/fleet_ingester/*.sql).
     tables:
       - name: raw_telemetry_events
-        description: "Curated HSL HFP vehicle telemetry (`ReplacingMergeTree`, collapsed with FINAL in staging)."
+        description: >
+          Curated HSL HFP vehicle telemetry. The ingest load deduplicates on write (within the batch,
+          then against history through the sort key), so it holds one row per `event_id` without
+          FINAL. The direct push loader dedupes on write the same way; `ReplacingMergeTree` remains a safety net.
         loaded_at_field: ingested_ts
         freshness:
           warn_after: { count: 5, period: minute }
@@ -17,6 +20,11 @@ sources:
           - name: event_id
             data_tests:
               - not_null
+              # write-path dedup check over the recent window (cheap; a full-table unique scan is not)
+              - unique:
+                  config:
+                    where: "event_ts >= now() - INTERVAL 2 DAY"
+                    severity: warn
       - name: quarantined_telemetry_events
         description: "Telemetry that failed Silver sensor / geo bounds, with structured reasons."
       - name: agg_fleet_1m

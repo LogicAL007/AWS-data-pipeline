@@ -27,7 +27,6 @@ def log_run(**context: Any) -> dict[str, Any]:
     with AirflowApiClient.from_env() as api:
         dag_run = api.get_dag_run(dag_id, run_id)
         task_instances = api.get_task_instances(dag_id, run_id)
-    # this task and `end` have not finished yet
     row = build_run_row(dag_run, task_instances, exclude={context["ti"].task_id, "end"})
 
     with get_clickhouse_client() as client:

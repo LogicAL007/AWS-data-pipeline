@@ -1,20 +1,3 @@
-"""DynamoDB Single-Table Design repository for live vehicle twins and active alerts.
-
-Table: `fleet_device_twin`
-Primary Key: `PK` (String), `SK` (String)
-GSI1: `GSI1PK` (String), `GSI1SK` (String)
-
-Entities:
-  1. Live Vehicle Twin:
-     PK = VEHICLE#<vehicle_id>, SK = TWIN#LATEST
-     GSI1PK = OPERATOR#<operator_id>, GSI1SK = MODE#<mode>#VEHICLE#<vehicle_id>
-     Protected by monotonic timestamp ConditionExpression so late offline replays
-     NEVER regress the live operational view.
-  2. Active Anomaly Alert:
-     PK = VEHICLE#<vehicle_id>, SK = ALERT#<alert_code>
-     TTL = event_ts + 24 hours
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -28,16 +11,40 @@ from fleet_telemetry.contracts.events import TelemetryEventV1
 
 
 def _to_ddb_value(value: Any) -> Any:
+    """Convert a value to a type DynamoDB accepts.
+
+    Args:
+        value: Attribute value.
+
+    Returns:
+        Floats as ``Decimal`` rounded to 6 places; anything else unchanged.
+    """
     if isinstance(value, float):
         return Decimal(str(round(value, 6)))
     return value
 
 
 def build_twin_pk(vehicle_id: str) -> str:
+    """Build the partition key of a vehicle's twin item.
+
+    Args:
+        vehicle_id: Operator-qualified vehicle id.
+
+    Returns:
+        ``VEHICLE#<vehicle_id>``.
+    """
     return f"VEHICLE#{vehicle_id}"
 
 
 def build_operator_gsi_pk(operator_id: str) -> str:
+    """Build the GSI partition key that groups vehicles by operator.
+
+    Args:
+        operator_id: HSL operator code.
+
+    Returns:
+        ``OPERATOR#<operator_id>``.
+    """
     return f"OPERATOR#{operator_id}"
 
 
@@ -51,6 +58,14 @@ class DeviceTwinRepository:
         endpoint_url: str | None = None,
         dynamodb_resource: Any | None = None,
     ) -> None:
+        """Open the device twin table.
+
+        Args:
+            table_name: DynamoDB table name.
+            region_name: AWS region of the table.
+            endpoint_url: Optional endpoint override, e.g. LocalStack.
+            dynamodb_resource: Optional pre-built boto3 DynamoDB resource; tests pass one.
+        """
         resource = dynamodb_resource or boto3.resource(
             "dynamodb",
             region_name=region_name,
@@ -118,7 +133,6 @@ class DeviceTwinRepository:
         except ClientError as exc:
             error_code = exc.response.get("Error", {}).get("Code")
             if error_code == "ConditionalCheckFailedException":
-                # Out-of-order / late offline replay: preserve newer live twin state!
                 updated = False
             else:
                 raise
@@ -193,6 +207,14 @@ def _unexpired(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _decimal_to_native(obj: Any) -> Any:
+    """Convert DynamoDB ``Decimal`` values back to ``int`` or ``float``, recursively.
+
+    Args:
+        obj: Value, list or dict read from DynamoDB.
+
+    Returns:
+        The same structure with whole numbers as ``int`` and the rest as ``float``.
+    """
     if isinstance(obj, list):
         return [_decimal_to_native(v) for v in obj]
     if isinstance(obj, dict):

@@ -1,5 +1,3 @@
-"""Unit tests for HSL contracts, Silver data quality rules, and MQTT bridge parser."""
-
 from __future__ import annotations
 
 import json
@@ -15,6 +13,7 @@ FIXTURE_PATH = Path(__file__).parents[1] / "fixtures" / "hsl_sample_events.jsonl
 
 
 def test_parse_hsl_topic_extracts_metadata() -> None:
+    """Test that an HFP topic is parsed into event type, mode, operator, vehicle, route and headsign."""
     topic = "/hfp/v2/journey/ongoing/vp/tram/0040/00422/1004/1/Katajanokka/14:30/1040402"
     meta = parse_hsl_topic(topic)
     assert meta["event_type"] == "VP"
@@ -26,6 +25,7 @@ def test_parse_hsl_topic_extracts_metadata() -> None:
 
 
 def test_parse_hsl_message_is_deterministic_and_detects_anomalies() -> None:
+    """Test that parsing an HFP message gives a deterministic event id and flags its anomalies."""
     topic = "/hfp/v2/journey/ongoing/vp/tram/0040/00422/1004/1/Katajanokka/14:30"
     raw = json.dumps(
         {
@@ -63,10 +63,10 @@ def test_parse_hsl_message_is_deterministic_and_detects_anomalies() -> None:
 
 
 def test_silver_quality_quarantines_missing_and_out_of_bounds_sensors() -> None:
+    """Test that the Silver quality gate rejects missing coordinates and physically impossible sensor values."""
     events = list(stream_fixture_file(FIXTURE_PATH))
     assert len(events) == 5
 
-    # 4th fixture has null lat/lon and loc=N/A -> quarantined
     ref = datetime(2026, 6, 6, 12, 0, 0, tzinfo=UTC)
     valid_res = validate_silver_quality(events[0], reference_now=ref)
     assert valid_res.is_valid is True
@@ -83,6 +83,7 @@ def test_silver_quality_quarantines_missing_and_out_of_bounds_sensors() -> None:
 
 
 def test_simulator_generates_chaos_and_duplicates() -> None:
+    """Test that the simulator injects duplicates, offline replays and corrupt sensor values."""
     events = list(
         stream_simulated_helsinki_fleet(
             num_vehicles=10,

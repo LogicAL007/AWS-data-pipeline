@@ -97,6 +97,12 @@ variable "fleet_ingest_schedule" {
   description = "Cron for the Airflow S3 Silver -> ClickHouse ingestion DAG"
 }
 
+variable "fleet_transform_schedule" {
+  type        = string
+  default     = "*/15 * * * *"
+  description = "Cron for the Airflow dbt transform DAG (skips itself when no new files were loaded)"
+}
+
 variable "log_retention_days" {
   type    = number
   default = 30

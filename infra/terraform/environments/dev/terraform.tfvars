@@ -9,3 +9,4 @@ clickhouse_database        = "fleet_analytics_dev"
 log_retention_days         = 14
 ops_instance_type          = "t4g.large"
 fleet_ingest_schedule      = "*/15 * * * *"
+fleet_transform_schedule   = "*/15 * * * *"
