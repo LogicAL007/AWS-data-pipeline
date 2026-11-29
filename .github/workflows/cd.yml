@@ -103,7 +103,7 @@ jobs:
             grep -E '^(Plan:|No changes|  # )' plan.txt | head -200
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tfplan-${{ matrix.environment }}
           path: infra/terraform/environments/${{ matrix.environment }}/plan.txt
