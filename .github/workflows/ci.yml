@@ -1,9 +1,5 @@
 name: CI
 
-# Continuous integration: every push / PR runs code quality, unit + moto AWS tests, real
-# ClickHouse + LocalStack integration with dbt, Terraform static checks for every environment,
-# the Lambda bundle build, the Docker image build, and a full Docker Compose end-to-end run.
-
 on:
   pull_request:
   push:
