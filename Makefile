@@ -123,6 +123,9 @@ tf-validate: ## Validate bootstrap + every environment (no backend, no AWS calls
 	  (cd $(TF_DIR)/$$d && terraform init -backend=false -input=false >/dev/null && terraform validate) || exit 1; \
 	done
 
+github-vars: ## Write dist/github-actions.env (GitHub Actions variables) from the bootstrap outputs: [ALERT_EMAIL=..] [ENABLE_CD=1]
+	./scripts/export_github_vars.sh $(if $(ALERT_EMAIL),--alert-email $(ALERT_EMAIL)) $(if $(ENABLE_CD),--enable-cd)
+
 tf-plan: lambda-bundle ops-bundle ## Read-only plan for ENV=dev|prod (needs AWS credentials + TF_STATE_BUCKET)
 	@test -n "$(TF_STATE_BUCKET)" || (echo "Set TF_STATE_BUCKET (bootstrap output)"; exit 1)
 	cd $(TF_DIR)/environments/$(ENV) && \

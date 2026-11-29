@@ -236,9 +236,20 @@ cp terraform.tfvars.example terraform.tfvars   # set github_repository = "<owner
 terraform init && terraform apply
 terraform output github_variables
 ```
-1. Add each `github_variables` output (`TF_STATE_BUCKET`, `AWS_PLAN_ROLE_ARN_DEV`, …) to GitHub **Settings → Actions → Variables** (plus optional `ALERT_EMAIL`).
+1. Export the repository variables and load them (no secrets: CI authenticates with OIDC):
+   ```bash
+   make github-vars ALERT_EMAIL=oncall@example.com   # -> dist/github-actions.env (git-ignored)
+   gh variable set -f dist/github-actions.env
+   ```
+   | Variable | Source |
+   | :--- | :--- |
+   | `TF_STATE_BUCKET` | bootstrap output: Terraform state bucket |
+   | `AWS_PLAN_ROLE_ARN_DEV`, `AWS_PLAN_ROLE_ARN_PROD` | bootstrap output: read-only plan roles (pull requests) |
+   | `AWS_APPLY_ROLE_ARN_DEV`, `AWS_APPLY_ROLE_ARN_PROD` | bootstrap output: apply roles (GitHub Environments `dev` / `prod` only) |
+   | `ALERT_EMAIL` | you: CloudWatch alarm email (may be empty) |
+   | `CD_ENABLED` | you: `false` until you want pushes to `main` to deploy (`make github-vars ENABLE_CD=1`) |
 2. Create GitHub Environments `dev` and `prod`, adding **required reviewers** and a `main`-only branch rule to `prod` (enforced at the AWS IAM OIDC trust policy level, not just YAML).
-3. Set repository variable `CD_ENABLED=true`.
+3. When you are ready to deploy on push to `main`, set `CD_ENABLED=true`.
 
 | Workflow | Trigger | What Runs |
 | :--- | :--- | :--- |
