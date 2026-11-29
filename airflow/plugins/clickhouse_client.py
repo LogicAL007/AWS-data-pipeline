@@ -1,16 +1,3 @@
-"""ClickHouse client shared by the DAGs.
-
-Airflow puts the plugins folder on `sys.path`, so DAGs use:
-
-    from clickhouse_client import get_clickhouse_client
-
-    with get_clickhouse_client() as client:
-        client.command("SELECT 1")
-
-Every statement run through `command` / `query` is written to the task log as it runs (S3 keys
-redacted, bound values shown in place). The SQL itself is not reformatted.
-"""
-
 from __future__ import annotations
 
 import logging

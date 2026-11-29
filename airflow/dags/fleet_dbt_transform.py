@@ -1,21 +1,20 @@
+from __future__ import annotations
+
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Asset, task
-from airflow.sdk.exceptions import AirflowFailException
-from airflow.task.trigger_rule import TriggerRule
-from airflow_api_client import AirflowApiClient
-from clickhouse_client import get_clickhouse_client
+from clickhouse_client import get_clickhouse_client  # airflow/plugins
 from cosmos import DbtTaskGroup, ExecutionConfig, ProfileConfig, ProjectConfig, RenderConfig
 from cosmos.constants import LoadMode, TestBehavior
 from dag_docs import load_dag_docs
-from run_log import build_run_row
+from dag_tasks import log_run, wait_for_previous_run
+from sql_loader import read_sql
 
 DBT_BIN = os.environ["DBT_BIN"]
 DBT_PROJECT_DIR = Path(os.environ["DBT_PROJECT_DIR"])
-SQL_DIR = Path(os.environ["FLEET_SQL_DIR"])
 DBT_TARGET = os.environ["DBT_TARGET"]
 
 CLICKHOUSE_RAW_EVENTS = Asset(
@@ -26,38 +25,11 @@ CLICKHOUSE_RAW_EVENTS = Asset(
 DOCS = load_dag_docs("fleet_dbt_transform")  # include/docs/fleet_dbt_transform.md
 
 DEFAULT_ARGS = {
-    "owner": "Ayomidemtsh@gmail.com",
+    "owner": "data-platform",
     "retries": 2,
     "retry_delay": timedelta(minutes=1),
     "retry_exponential_backoff": True,
 }
-
-
-def read_sql(name: str, **placeholders: str) -> list[str]:
-    """Load include/sql/clickhouse/<name>, fill {{PLACEHOLDERS}}, split into statements."""
-    text = (SQL_DIR / name).read_text(encoding="utf-8")
-    for key, value in placeholders.items():
-        text = text.replace("{{" + key + "}}", value)
-    statements, current = [], []
-    for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("--"):
-            continue
-        current.append(line)
-        if line.rstrip().endswith(";"):
-            statements.append("\n".join(current).rstrip().rstrip(";"))
-            current = []
-    if current:
-        statements.append("\n".join(current))
-    return statements
-
-
-@task.sensor(task_id="wait_for_previous_run", poke_interval=30, timeout=60 * 60, mode="reschedule")
-def wait_for_previous_run(**context: Any) -> bool:
-    """Block until the previous run of this DAG has finished, whatever its outcome."""
-    previous = context["ti"].get_previous_dagrun()
-    if previous is None:
-        return True
-    return str(getattr(previous, "state", "")).lower().rsplit(".", 1)[-1] not in {"queued", "running"}
 
 
 @task(task_id="drop_stale_dbt_intermediate")
@@ -69,25 +41,6 @@ def drop_stale_dbt_intermediate() -> list[str]:
             for statement in read_sql("common/drop_table.sql", KIND=str(kind), TABLE=str(name)):
                 client.command(statement)
     return [str(name) for name, _ in rows]
-
-
-@task(task_id="log_run", trigger_rule=TriggerRule.ALL_DONE, retries=1)
-def log_run(**context: Any) -> dict[str, Any]:
-    """Save one row for this DAG run (Airflow REST API) to ClickHouse; fail if any task failed."""
-    dag_id, run_id = context["dag"].dag_id, context["run_id"]
-    with AirflowApiClient.from_env() as api:
-        dag_run = api.get_dag_run(dag_id, run_id)
-        task_instances = api.get_task_instances(dag_id, run_id)
-    # this task and `end` have not finished yet
-    row = build_run_row(dag_run, task_instances, exclude={context["ti"].task_id, "end"})
-
-    with get_clickhouse_client() as client:
-        for statement in read_sql("run_log/create.sql"):
-            client.command(statement)
-        client.command(read_sql("run_log/insert.sql")[0], parameters=row)
-    if row["failed_tasks"]:
-        raise AirflowFailException(f"Run failed in: {', '.join(row['failed_tasks'])}")
-    return row
 
 
 with DAG(

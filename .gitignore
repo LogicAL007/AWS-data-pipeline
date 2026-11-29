@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+dist/
+build/
+*.egg-info/
+
+# Environment & Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Local lakehouse & runtime state
+data/
+.localstack/
+
+# Terraform
+infra/terraform/**/.terraform/
+infra/terraform/**/*.tfstate
+infra/terraform/**/*.tfstate.*
+infra/terraform/**/*.tfplan
+infra/terraform/**/crash.log
+*.zip
+
+# dbt
+airflow/include/sql/dbt/target/
+airflow/include/sql/dbt/dbt_packages/
+airflow/include/sql/dbt/logs/
+airflow/include/sql/dbt/.user.yml
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/

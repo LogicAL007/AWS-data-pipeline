@@ -1,65 +1,261 @@
-# Data Ingestion Pipeline using AWS services
-## Overview
-This project outlines the data ingestion pipeline used to process customer and invoice data and i used various AWS services for the seamless ingestion. The pipeline integrates with services such as Amazon API Gateway, AWS Lambda, Amazon Kinesis, and Amazon DynamoDB to ingest, process, and store data effectively.
+# AWS Connected Fleet IoT Telemetry & Self-Hosted ClickHouse Lakehouse Platform
 
-## Architecture
-<img width="601" alt="Screenshot 2024-01-14 214117" src="https://github.com/LogicAL007/AWS-data-pipeline/assets/122959675/29150d37-7e9f-40d4-9529-ddb1f05d2998">
+[![CI](https://img.shields.io/badge/CI-ruff%20%7C%20mypy%20%7C%20pytest%20%7C%20dbt%20%7C%20terraform%20%7C%20e2e-blue)](.github/workflows/ci.yml)
+[![CD](https://img.shields.io/badge/CD-Terraform%20dev%20%E2%86%92%20prod%20(OIDC)-7B42BC)](.github/workflows/cd.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](pyproject.toml)
+[![ClickHouse](https://img.shields.io/badge/OLAP-ClickHouse%20%2B%20S3%20Tiering-FFCC01.svg)](clickhouse/init/01_schema.sql)
+[![Airflow 3](https://img.shields.io/badge/orchestration-Airflow%203%20%2B%20Cosmos-017CEE.svg)](airflow/dags)
+[![Grafana](https://img.shields.io/badge/dashboards-Grafana%20(3%20provisioned)-F46800.svg)](grafana/dashboards)
 
-The pipeline consists of the following steps:
-1. **Input Client**: Sends JSON data to an API Gateway.
+A production-grade **real-time streaming and analytical lakehouse platform** ingesting **live 1 Hz public transit fleet telemetry** from Helsinki Region Transport's open MQTT broker (`mqtt.hsl.fi:8883` — live buses, trams, metros, commuter trains, and ferries, **zero API key required**).
 
-2. **API Gateway**: Acts as an entry point for the client data and forwards it to AWS Lambda.
-3. **AWS Lambda**: Processes incoming POST requests and places the data into Amazon Kinesis Data Stream.
-4. **Kinesis Data Stream**: Buffers the data before it is processed by another Lambda function.
-5. **S3 Bucket**: Stores processed records as .txt files with timestamps for data durability and retrieval.
-6. **DynamoDB**: Stores customer and invoice views for fast access and querying.
+One Kinesis stream feeds **two decoupled paths** optimized for opposite access patterns:
+- **Operational Path (`<10 ms` point lookups):** Live **vehicle device twins** and active safety alerts in a **DynamoDB single-table design**, protected by monotonic `event_ts` conditional writes so late offline tunnel replays never overwrite newer state.
+- **Analytical Path (Medallion Lakehouse + Real-Time OLAP):** Immutable **S3 Bronze** → event-driven **S3 Silver Parquet + Quarantine** → pull-based **self-hosted ClickHouse on Graviton EC2** (hot GP3 EBS + S3 cold tier over a private S3 Gateway Endpoint) → **Kimball star schema, KPI, and OKR marts in `dbt-clickhouse`**, orchestrated by **Airflow 3 + Astronomer Cosmos** and visualized across **three provisioned Grafana dashboards**.
 
+---
 
-## Components
-1. **Input Client:** A script to read customer data from a CSV and send it to an API endpoint in JSON format.
+## System Architecture
 
-2. **API Gateway:** An AWS service that allows for the creation, publication, maintenance, monitoring, and securing of REST and WebSocket APIs at scale.
+![AWS Connected Fleet Telemetry & ClickHouse Lakehouse Architecture](docs/architecture/fleet-architecture.png)
 
-3. **Lambda (Data Preprocessing):** AWS Lambda functions are used for running code in response to triggers such as changes in data or system state.
+> **Editable Draw.io Source:** [docs/architecture/system-architecture.drawio](docs/architecture/system-architecture.drawio) (open in VS Code with the Draw.io Integration extension or at [app.diagrams.net](https://app.diagrams.net/)).
 
-4. **Amazon Kinesis Data Firehose:** Captures and loads streaming data in real time to AWS destinations such as S3 and DynamoDB.
+<details>
+<summary>Text-Based Mermaid Architecture View</summary>
 
-5. **Amazon S3:** An object storage service that offers industry-leading scalability, data availability, security, and performance.
+```mermaid
+flowchart LR
+    HSL["HSL MQTT<br/>mqtt.hsl.fi:8883"] --> Bridge["fleet-bridge<br/>(live / fixture / chaos sim)"]
 
-6. **Amazon DynamoDB:** A fast and flexible NoSQL database service for all applications that need consistent, single-digit millisecond latency at any scale.
+    subgraph AWS
+        Bridge -->|HTTPS batch| APIGW["API Gateway<br/>HTTP API v2"] --> Ingest["Lambda (ARM64)<br/>ingest API"]
+        Ingest -->|"PartitionKey = vehicle_id"| KDS["Kinesis Data Stream"]
 
-## Workflow
-The client script reads customer data from a CSV file and sends it as JSON to the API Gateway via a POST request. The API Gateway then invokes a preprocessing Lambda function, which can retrieve items from the DynamoDB Customers table or write data to the `api_stream_line` Kinesis stream. The Kinesis Data Stream Lambda listens to the stream, batches records, and writes them to an S3 bucket in text file format. Another Lambda function is triggered to process records, updating DynamoDB tables Customers and Invoices.
+        KDS -->|"partial batch failures + bisect"| Twin["Lambda (ARM64)<br/>twin consumer"]
+        Twin -->|"monotonic ts condition"| DDB[("DynamoDB<br/>device twin + alerts")]
+        Twin -.->|poison pills| DLQ["SQS DLQ"]
+        Ingest -.->|"GET twin / fleet"| DDB
 
-## Code Structure
-### For Client 
-`send_json_data`: Sends customer data in JSON format to the specified API endpoint, and `main`: Entry point for the script. It loads environment variables, reads the customer data from the CSV file, and invokes the send_json_data function.
-### For DynamoDB
-`lambda_handler`: Handles different HTTP methods. It reads data from DynamoDB based on a GET request or writes data to the Kinesis stream using a POST request.
-### For Kinesis Data Stream
-`lambda_handler:` Processes records from the Kinesis Data Stream and saves them to an S3 bucket. Records are batched and named with a timestamp.
-For DynamoDB Update
-`lambda_handler:` Processes records from the Kinesis Data Stream and updates DynamoDB tables. It creates or updates items in the Customers and Invoices tables based on the ingested data.
-## Usage
-- **Configuration:** Set up the required AWS services and ensure they are properly configured to communicate with each other.
+        KDS --> FH["Firehose<br/>GZIP NDJSON"] --> Bronze[("S3 Bronze")]
+        Bronze -->|"S3 ObjectCreated"| Curator["Lambda (ARM64)<br/>lakehouse curator"]
+        Curator --> Silver[("S3 Silver<br/>ZSTD Parquet")]
+        Curator -.-> Quarantine[("S3 Quarantine")]
 
-- **Environment Setup:** Define the necessary environment variables such as `API_URL` and `CSV_PATH` in a .env file for the input client script.
+        subgraph VPC["Private VPC Subnet (Zero Public SSH · SSM Only)"]
+            CH["ClickHouse on Graviton EC2<br/>GP3 EBS hot + S3 cold"] --> MV["Materialized views<br/>1m / 1h rollups"]
+            subgraph OPS["Ops EC2 (docker/compose.ops.yml)"]
+                AF["Airflow 3"] -->|"asset-triggered<br/>Cosmos"| DBT["dbt-clickhouse<br/>Kimball Star + KPI + OKR"]
+                Graf["Grafana<br/>3 dashboards"]
+            end
+        end
+        Silver & Quarantine -->|"S3 Gateway Endpoint ($0 NAT)"| CH
+        AF -->|"fleet_lakehouse_ingest<br/>(ClickHouse pulls S3)"| CH
+        DBT --> CH
+        CH -->|"analytics only"| Graf
+    end
+```
 
-- Deployment: Deploy the Lambda functions to AWS and configure triggers from API Gateway and Kinesis Data Stream.
+</details>
 
-- **Execution:** Run the client script to begin the data ingestion process.
+### End-to-End Pipeline Stage Map
 
-## Additional Information
-- Make sure that AWS CLI is configured with the necessary permissions to interact with the services used.
-- Ensure that the DynamoDB tables have the correct schema for the expected data.
+| Stage | Runtime / AWS Service | Key Engineering Guarantee | Source Code |
+| :--- | :--- | :--- | :--- |
+| **1. Live IoT Bridge** | `fleet-bridge` CLI (`paho-mqtt` TLS, `httpx` + `tenacity`) | 1 Hz live HSL MQTT (`mqtt.hsl.fi:8883`), fixture replay & chaos simulator; deterministic SHA-256 `event_id` | [bridge/](src/fleet_telemetry/bridge/) |
+| **2. Ingestion & Read API** | API Gateway HTTP API v2 → ARM64 Lambda (Powertools + X-Ray) | Pydantic v2 contract gate (`400` on invalid JSON), batched `PutRecords` partitioned by `vehicle_id` with throttle retry | [ingest_api.py](src/fleet_telemetry/lambdas/ingest_api.py) |
+| **3. Operational Device Twin** | Kinesis ESM (`ReportBatchItemFailures` + `BisectBatch`) → ARM64 Lambda → DynamoDB | Monotonic `last_event_ts < :incoming_ts` guard prevents out-of-order regressions; 24h alert TTL; poison pills → SQS DLQ | [twin_consumer.py](src/fleet_telemetry/lambdas/twin_consumer.py), [twin_repository.py](src/fleet_telemetry/lambdas/twin_repository.py) |
+| **4. Bronze Landing** | Kinesis Data Firehose → S3 (`bronze/hsl_hfp/dt=/hr=/`) | Immutable GZIP NDJSON with managed error prefix, SSE-KMS encryption, Glacier IR lifecycle @ 90 days | [modules/streaming](infra/terraform/modules/streaming/main.tf) |
+| **5. Silver Curation & Quarantine** | S3 `ObjectCreated` → ARM64 `lakehouse_curator` Lambda → S3 Parquet | Deterministic file names from Bronze key; deduplicates by `event_id`; asserts zero silent data loss | [lakehouse_curator.py](src/fleet_telemetry/lambdas/lakehouse_curator.py), [silver_curation.py](src/fleet_telemetry/lakehouse/silver_curation.py) |
+| **6. ClickHouse S3 Pull Load** | Airflow `fleet_lakehouse_ingest` DAG → ClickHouse `s3()` | Staged, per-file exactly-once loading via `lakehouse_ingest_log`; ClickHouse reads S3 directly with its IAM role | [fleet_lakehouse_ingest.py](airflow/dags/fleet_lakehouse_ingest.py), [fleet_ingester/](airflow/include/sql/clickhouse/fleet_ingester/) |
+| **7. Real-Time Rollups** | ClickHouse `ReplacingMergeTree` + `AggregatingMergeTree` MVs | Sub-100 ms 1-minute fleet rollups (`mv_fleet_1m`) and hourly vehicle safety summaries (`mv_vehicle_health_hourly`) | [01_schema.sql](clickhouse/init/01_schema.sql), [02_tiered_storage.sql](clickhouse/aws/02_tiered_storage.sql) |
+| **8. Kimball Star, KPI & OKR Marts** | Airflow `fleet_dbt_transform` (asset-triggered Astronomer Cosmos) | Conformed dimensions & incremental facts (`insert_overwrite`), enforced contracts, generic range/grain tests | [fleet_dbt_transform.py](airflow/dags/fleet_dbt_transform.py), [dbt/README.md](airflow/include/sql/dbt/README.md) |
+| **9. Analytics Dashboards** | Provisioned Grafana (`grafana-clickhouse-datasource`) | 3 version-controlled dashboards (*Command Center*, *Fleet KPIs*, *Fleet OKRs*) querying ClickHouse only | [grafana/](grafana/) |
 
-- The Kinesis stream should be configured with an adequate number of shards to handle the volume of data.
-- The S3 bucket should have the necessary policies for the Lambda function to write data into it.
-- Monitor the Lambda functions' logs for any errors or unexpected behavior during the processing of data.
-## Error Handling
-- Client-side errors during data sending are logged with the specific row that caused the issue.
-- Lambda functions include try-except blocks to catch and log errors during execution.
-## Conclusion
-This pipeline wass designed to handle scale by leveraging AWS managed services:The API Gateway can handle a large number of incoming requests.
-AWS Lambda functions can scale automatically in response to the incoming request or data volume.
-Amazon Kinesis and DynamoDB are designed to handle large-scale data throughput and storage.
+---
+
+## Deep Dive by Subsystem
+
+### 1. Data Contracts, Idempotency & Zero Silent Data Loss
+Real-world public transit telemetry contains tunnel GPS dropouts (`lat/long = null`, `loc = "N/A"`), duplicate deliveries, late offline bursts, and occasional physically impossible sensor spikes. The platform handles these across two strict gates:
+- **Structural Contract Gate (`TelemetryEventV1` in [events.py](src/fleet_telemetry/contracts/events.py)):** Validates JSON schema at the API edge (`400` on malformed payloads), normalizes timestamps to UTC, derives real-time safety alerts (`HARSH_BRAKING`, `HARSH_ACCELERATION`, `DOOR_OPEN_MOVING`, `SEVERE_DELAY`, `GPS_DEGRADED`), and computes a deterministic 24-char SHA-256 `event_id` from `(operator_id, vehicle_id, event_type, event_ts, odometer_m)`.
+- **Physical & Geospatial Quality Gate ([validator.py](src/fleet_telemetry/contracts/validator.py)):** During Bronze → Silver curation, every event is checked against Helsinki geographic bounds (`59.5..61.2°N`, `23.0..26.5°E`), speed (`0..65 m/s`), acceleration (`-15..15 m/s²`), heading (`0..360°`), non-negative odometer, and clock skew. Failing rows are persisted to `quarantine/telemetry/` with `quarantine_reasons[]`; unparseable Bronze lines are preserved verbatim under `quarantine/contract_errors/`.
+- **Reconciliation Invariant:** Every curation batch asserts:
+  ```text
+  bronze_total − contract_rejected − duplicates == silver_valid + quarantined
+  ```
+
+### 2. Operational Serving: DynamoDB Single-Table Design
+Table `fleet_device_twin` (PAY_PER_REQUEST, KMS-encrypted, PITR enabled) eliminates unbounded-item anti-patterns and serves live operational lookups in single-digit milliseconds:
+
+| Entity | Primary Key (`PK` / `SK`) | GSI1 (`GSI1PK` / `GSI1SK`) | Purpose & Guard |
+| :--- | :--- | :--- | :--- |
+| **Live Vehicle Twin** | `VEHICLE#<vehicle_id>` / `TWIN#LATEST` | `OPERATOR#<op>` / `MODE#<mode>#VEHICLE#<id>` | Current GPS, speed, delay, odometer & health status. Uses `ConditionExpression: attribute_not_exists(last_event_ts) OR last_event_ts < :incoming_ts` so late offline replays never regress live state. |
+| **Active Safety Alert** | `VEHICLE#<vehicle_id>` / `ALERT#<code>` | — | Stores active critical/warning anomalies with automatic **24-hour DynamoDB TTL** (`ttl_epoch`). |
+
+Operational endpoints served by [ingest_api.py](src/fleet_telemetry/lambdas/ingest_api.py):
+- `POST /v1/telemetry` & `POST /v1/telemetry/batch` (up to 500 events per call)
+- `GET /v1/vehicles/{vehicle_id}/twin` (single partition query returning twin + active alerts)
+- `GET /v1/fleets/{operator_id}/vehicles` (operator fleet view via `GSI1`)
+- `GET /v1/health`
+
+### 3. Self-Hosted ClickHouse on AWS + S3 Lakehouse Tiering
+ClickHouse runs on **AWS Graviton3 EC2** (`m7g.large` in dev, `m7g.2xlarge` in prod) inside a **private VPC subnet** with no public IP and port 22 closed (operators connect via AWS SSM Session Manager):
+- **Hot/Cold Tiered Storage ([storage_s3.xml](clickhouse/config.d/storage_s3.xml), [02_tiered_storage.sql](clickhouse/aws/02_tiered_storage.sql)):** Recent partitions (last 14 days) stay on dedicated GP3 EBS (`4,000 IOPS`, `250 MB/s`) for sub-100 ms queries; older partitions move automatically via TTL to S3 cold storage using the EC2 IAM Instance Profile (`use_environment_credentials=1`, zero static AWS keys) over an **S3 Gateway VPC Endpoint** (`$0.00/GB` NAT egress).
+- **Pull-Based S3 Ingestion:** Instead of pushing rows through Python, Airflow instructs ClickHouse to pull new Parquet files directly from S3 via `s3()`, snapshotting pending files into a per-run staging table (`01_stage.sql`) and committing loaded paths to `lakehouse_ingest_log` (`02_load.sql`) for per-file exactly-once semantics.
+- **Real-Time Materialized Views:** `mv_fleet_1m` (`AggregatingMergeTree`) pre-aggregates 1-minute active vehicles, speeds, p95 delays, and critical anomaly counts on insert; `mv_vehicle_health_hourly` tracks per-vehicle odometer deltas and safety event counts.
+
+### 4. Kimball Star Schema, KPI & OKR Warehouse (`dbt-clickhouse`)
+The dbt project ([airflow/include/sql/dbt/](airflow/include/sql/dbt/README.md)) implements a strict **Kimball dimensional model** with enforced model contracts (`+contract: enforced`, `+on_schema_change: fail`), conformed `UInt64` surrogate keys, additive fact measures, and `insert_overwrite` incremental partitions over a configurable `incremental_lookback_days` window to absorb late arrivals:
+
+```text
+staging       raw_telemetry_events (source) ─► stg_telemetry_events (FINAL dedup + UTC hygiene)
+intermediate  stg_telemetry_events ─► int_telemetry_events_flagged (business flags + surrogate keys)
+                                      ├─► int_vehicle_daily_activity  (incremental)
+                                      └─► int_route_daily_activity    (incremental)
+core (star)   int_vehicle_daily_activity ─► dim_vehicle, dim_operator, fct_vehicle_daily (incremental)
+              int_route_daily_activity   ─► dim_route, fct_route_daily (incremental)
+              date spine                 ─► dim_date
+kpi           fct_route_daily   + dim_route   ─► kpi_route_on_time_daily
+              fct_vehicle_daily + dim_vehicle ─► kpi_vehicle_maintenance_risk
+              fct_vehicle_daily + dim_date    ─► kpi_fleet_daily
+okr           kpi_fleet_daily + okr_targets (seed) ─► okr_key_results ─► okr_objective_progress
+```
+
+- **Data Quality Tests:** `not_null`, `unique`, `accepted_values`, foreign-key `relationships`, custom generic `accepted_range` and `unique_combination_of_columns` (verifying declared fact grain), plus dbt source freshness (`5 min` warn / `15 min` error).
+- **OKR Scoring:** Quarterly targets live in [seeds/okr_targets.csv](airflow/include/sql/dbt/seeds/okr_targets.csv) and automatically roll up into `ON_TRACK` / `AT_RISK` / `OFF_TRACK` / `NO_DATA` objective status for Grafana.
+
+### 5. Orchestration (`Airflow 3` + `Astronomer Cosmos`) & Observability
+Two self-healing Airflow 3 DAGs orchestrate the analytical batch layer (the streaming path stays 100% event-driven):
+
+| DAG | Trigger | Task Flow |
+| :--- | :--- | :--- |
+| **`fleet_lakehouse_ingest`** ([code](airflow/dags/fleet_lakehouse_ingest.py), [doc](airflow/include/docs/fleet_lakehouse_ingest.md)) | Cron (`FLEET_INGEST_SCHEDULE`: 1 min local, 5 min AWS) | `start` → `wait_for_previous_run` (reschedule sensor) → `drop_stale_staging_tables` → `stage_new_files` (skips cleanly if no new files) → `load_staged_files` (emits `clickhouse_raw_telemetry_events` asset) → `log_run` (`ALL_DONE`) → `end` |
+| **`fleet_dbt_transform`** ([code](airflow/dags/fleet_dbt_transform.py), [doc](airflow/include/docs/fleet_dbt_transform.md)) | Asset (`clickhouse_raw_telemetry_events`) | `start` → `wait_for_previous_run` → `drop_stale_dbt_intermediate` → `dbt` (Cosmos `DbtTaskGroup`: 1 task per seed/model + `dbt_test`) → `log_run` (`ALL_DONE`) → `end` |
+
+- **Shared Plugins (`airflow/plugins/`):** [sql_loader.py](airflow/plugins/sql_loader.py) (`read_sql`), [dag_tasks.py](airflow/plugins/dag_tasks.py) (`wait_for_previous_run`, `log_run`), [clickhouse_client.py](airflow/plugins/clickhouse_client.py) (logs every executed query with automatic S3 credential `[REDACTED]` masking), [airflow_api_client.py](airflow/plugins/airflow_api_client.py) (Airflow v2 REST API JWT client for `dag_run_log` timings), [run_log.py](airflow/plugins/run_log.py), and [dag_docs.py](airflow/plugins/dag_docs.py).
+- **Dependency Isolation ([docker/airflow/Dockerfile](docker/airflow/Dockerfile)):** dbt runs inside its own `/opt/dbt-venv` virtualenv via Cosmos `dbt_executable_path` so dbt dependencies never conflict with Airflow 3.
+
+### 6. Provisioned Grafana Dashboards (Analytics Surface)
+Three version-controlled dashboards under [grafana/dashboards/](grafana/dashboards/) query ClickHouse directly (zero operational AWS credentials on the ops host):
+1. **Fleet Command Center ([fleet-command-center.json](grafana/dashboards/fleet-command-center.json)):** Live active vehicles, 5-min ingestion throughput, critical vehicles, average speed, 24h data quality pass rate, ClickHouse load lag, events/min & delay by transport mode, route on-time SLA table, top maintenance-risk vehicles, quarantine root causes, safety events/hour, Airflow files loaded, and current-quarter OKR status.
+2. **Fleet KPIs ([fleet-kpis.json](grafana/dashboards/fleet-kpis.json)):** Deep-dive operational & maintenance KPIs backed by `kpi_route_on_time_daily`, `kpi_vehicle_maintenance_risk`, and `kpi_fleet_daily`.
+3. **Fleet OKRs ([fleet-okrs.json](grafana/dashboards/fleet-okrs.json)):** Period-to-date Key Result attainment vs quarterly targets backed by `okr_key_results` and `okr_objective_progress`.
+
+---
+
+## Screenshots
+
+| View | Preview |
+| :--- | :--- |
+| **System Architecture** | Embedded above ([fleet-architecture.png](docs/architecture/fleet-architecture.png) · editable [system-architecture.drawio](docs/architecture/system-architecture.drawio)) |
+| **Grafana — Fleet Command Center** | *Start the local stack (`make up && make stack-live-burst`) and open `http://localhost:3000` (or capture to `docs/screenshots/grafana-command-center.png`)* |
+| **Airflow 3 — Cosmos dbt Lineage Graph** | *Open `http://localhost:8080` → `fleet_dbt_transform` Graph view (or capture to `docs/screenshots/airflow-cosmos-graph.png`)* |
+
+---
+
+## Quickstart
+
+### Option A: Zero-Docker Local Run (\$0 AWS Spend)
+```bash
+make setup        # uv sync (core + platform + dev extras), Python 3.12
+make env          # create .env and airflow/.env from *.example
+make check        # ruff (src + tests + airflow) + mypy --strict + pytest (unit + moto AWS)
+make live-burst   # stream live 1 Hz Helsinki vehicles into local Bronze/Silver/Quarantine + Twins
+# Offline alternative: make sim-burst (injects duplicates, offline replays & corrupt sensors)
+```
+
+### Option B: Full Local Stack (LocalStack + ClickHouse + Airflow 3 + Grafana)
+Runs the **exact same Lambda handlers, ClickHouse DDL, Airflow DAGs, dbt models, and Grafana dashboards** as AWS:
+
+```bash
+make up               # start LocalStack, ClickHouse, API, stream worker, Airflow 3 & Grafana
+make stack-burst      # simulated burst -> API (:8000) -> Kinesis -> DynamoDB + Firehose -> Curator -> Silver
+make stack-live-burst # live Helsinki HSL MQTT burst through the full stack
+make airflow-test     # run DagBag, helper & Cosmos render tests inside the Airflow container
+make e2e              # end-to-end assertions across every hop including Airflow & Grafana
+make down             # stop stack and clean volumes
+```
+
+Local endpoints (credentials in `.env`; print anytime with `make urls`):
+- **Grafana:** `http://localhost:3000`
+- **Airflow 3:** `http://localhost:8080`
+- **Ingest / Twin API:** `http://localhost:8000/v1/health`
+- **ClickHouse Play UI:** `http://localhost:8123/play`
+
+---
+
+## Configuration Philosophy
+
+[.env.example](.env.example) and [airflow/.env.example](airflow/.env.example) are the single sources of truth for local configuration:
+- **Fail-fast everywhere:** [docker-compose.yml](docker/docker-compose.yml), [compose.ops.yml](docker/compose.ops.yml), and [profiles.yml](airflow/include/sql/dbt/profiles.yml) contain **no hidden inline defaults** (`${VAR:?}`), so missing configuration fails immediately with a clear error.
+- **Hermetic unit tests:** Unit and `moto` tests never read `.env`, and automated wiring tests verify that every compose variable and DAG env var is declared in `.env.example` / `airflow/.env.example`.
+- **Zero static AWS keys in production:** Local dev uses LocalStack keys or AWS SSO; CI/CD uses **GitHub OIDC**; ClickHouse and the Ops EC2 host use **IAM Instance Profiles** and **SSM Parameter Store**.
+
+---
+
+## Multi-Environment Terraform & Keyless OIDC CI/CD
+
+`infra/terraform/environments/{dev,prod}` are thin roots delegating to a single composition module (`modules/platform`) so `dev` and `prod` share identical topology and differ only in `terraform.tfvars` sizing (CIDR, AZ count, Kinesis retention, ClickHouse instance type, EBS volume size, log retention).
+
+### One-Time AWS Bootstrap
+```bash
+cd infra/terraform/bootstrap
+cp terraform.tfvars.example terraform.tfvars   # set github_repository = "<owner>/<repo>"
+terraform init && terraform apply
+terraform output github_variables
+```
+1. Add each `github_variables` output (`TF_STATE_BUCKET`, `AWS_PLAN_ROLE_ARN_DEV`, …) to GitHub **Settings → Actions → Variables** (plus optional `ALERT_EMAIL`).
+2. Create GitHub Environments `dev` and `prod`, adding **required reviewers** and a `main`-only branch rule to `prod` (enforced at the AWS IAM OIDC trust policy level, not just YAML).
+3. Set repository variable `CD_ENABLED=true`.
+
+| Workflow | Trigger | What Runs |
+| :--- | :--- | :--- |
+| **[CI](.github/workflows/ci.yml)** | Every push & PR | `ruff` (`src`, `tests`, `airflow`), `mypy --strict`, unit + `moto` tests, real ClickHouse + LocalStack integration + `dbt build` & source freshness, `terraform fmt`/`validate` (bootstrap/dev/prod), Lambda + ops bundles, full Docker Compose `make airflow-test` + `make e2e` |
+| **[CD](.github/workflows/cd.yml)** | PR / merge to `main` / manual | PRs run read-only `terraform plan` for `dev` & `prod` into the Job Summary; merge to `main` applies `dev` → smoke-tests `/v1/health` → pauses for human approval → re-plans & applies `prod` |
+
+### FinOps Unit Economics Summary ([docs/finops.md](docs/finops.md))
+- **City Fleet (10M events/day, ~115/s):** **~\$262/month** total (Graviton3 `m7g.xlarge` ClickHouse + GP3 EBS + S3 cold tier + S3/DynamoDB Gateway Endpoints at \$0 NAT egress)—roughly **5–8x cheaper** than running Redshift Serverless continuously for 24/7 streaming telemetry.
+
+---
+
+## Repository Structure
+
+```text
+├── src/fleet_telemetry/
+│   ├── contracts/         # Versioned Pydantic v2 HSL HFP schema, anomaly rules, Silver bounds gate
+│   ├── bridge/            # Live HSL MQTT TLS client, fixture/chaos simulator, batched/retried sinks & CLI
+│   ├── lambdas/           # Ingest/Read API, Kinesis Device-Twin consumer, S3 Lakehouse curator, DynamoDB repo
+│   ├── lakehouse/         # Bronze/Silver/Quarantine curation (local + S3), ClickHouse migrate & local loader
+│   ├── local_runtime/     # Local stand-ins running the exact AWS Lambda handlers against LocalStack
+│   └── ops/               # Bronze time-partition replay & SQS DLQ inspection (`fleet-replay`)
+├── airflow/
+│   ├── dags/              # Airflow 3 DAGs: fleet_lakehouse_ingest & asset-scheduled fleet_dbt_transform
+│   ├── plugins/           # Shared plugins: clickhouse_client (redacted logs), airflow_api_client, sql_loader, dag_tasks, run_log, dag_docs
+│   ├── include/
+│   │   ├── docs/          # DAG documentation loaded into Airflow UI `doc_md`
+│   │   └── sql/
+│   │       ├── clickhouse/# Staged S3 ingest, stale-table cleanup & dag_run_log SQL
+│   │       └── dbt/       # dbt-clickhouse Kimball star schema, KPI & OKR marts, seeds, macros & tests
+│   └── tests/             # DagBag integrity, Cosmos rendering & plugin unit tests (`make airflow-test`)
+├── grafana/               # Provisioned ClickHouse datasource + 3 dashboards (Command Center, KPIs, OKRs)
+├── clickhouse/            # Schema DDL (ReplacingMergeTree + MVs), AWS S3 tiered storage XML & ALTERs
+├── infra/terraform/       # bootstrap/ + environments/{dev,prod}/ + modules/{platform,network,streaming,dynamodb,compute,clickhouse,orchestration,observability}
+├── docker/                # App & Airflow 3 Dockerfiles, local stack + ops Compose files, LocalStack init
+├── scripts/               # Deterministic Lambda ARM64 bundle, ops host bundle & E2E smoke test
+├── .github/               # CI, OIDC CD, reusable terraform-init action & Dependabot
+├── docs/                  # Architecture diagram (.png + .drawio), 7 ADRs, FinOps & operational runbook
+└── tests/                 # Unit, Airflow wiring, moto AWS streaming/lakehouse & ClickHouse integration tests
+```
+
+---
+
+## Architecture Decision Records & Operational Docs
+- [ADR-001: DynamoDB Single-Table Device Twin & Monotonic Timestamp Guard](docs/adr/ADR-001-dynamodb-single-table-device-twin.md)
+- [ADR-002: Kinesis Data Firehose, Curator Lambda & Medallion Lakehouse](docs/adr/ADR-002-firehose-lakehouse-vs-custom-s3-lambda.md)
+- [ADR-003: Self-Hosted ClickHouse on AWS (EC2 + S3 Tiered Storage) vs Redshift Serverless](docs/adr/ADR-003-self-hosted-clickhouse-s3-tiered-storage.md)
+- [ADR-004: Kinesis Partitioning (`vehicle_id`), Partial Batch Failures & Idempotency](docs/adr/ADR-004-kinesis-partitioning-and-idempotency.md)
+- [ADR-005: Versioned Data Contracts & Silver Quarantine Pattern](docs/adr/ADR-005-data-contracts-and-silver-quarantine.md)
+- [ADR-006: Multi-Environment Terraform Layout & GitHub Actions CI/CD](docs/adr/ADR-006-multi-environment-terraform-and-cicd.md)
+- [ADR-007: Airflow 3 Orchestration & Grafana Dashboards on a Self-Hosted Ops Host](docs/adr/ADR-007-airflow-orchestration-and-grafana.md)
+- [FinOps Cost Model](docs/finops.md) · [Incident, Backfill & Deployment Runbook](docs/runbooks/incident-and-backfill-runbook.md)

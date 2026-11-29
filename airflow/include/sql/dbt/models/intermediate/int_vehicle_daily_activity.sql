@@ -7,15 +7,10 @@
         tags=['vehicle'],
     )
 }}
-
--- Intermediate: one row per vehicle per UTC day, with natural attributes and additive counters.
--- Feeds dim_vehicle, dim_operator and fct_vehicle_daily. Incrementally rebuilds the trailing
--- `incremental_lookback_days` day partitions; `dbt build --full-refresh` after a backfill.
 WITH events AS (
     SELECT * FROM {{ ref('int_telemetry_events_flagged') }}
     {{ lookback_filter('event_date') }}
 )
-
 SELECT
     event_date,
     any(date_key)                           AS date_key,

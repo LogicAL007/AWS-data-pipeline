@@ -1,0 +1,20 @@
+# Provisioned datasource: ClickHouse only (Grafana is for analytics). Values come from the Grafana container environment
+# (docker/compose.ops.yml -> .env), so the same file works locally and on the AWS ops host.
+apiVersion: 1
+
+datasources:
+  # Analytical path: curated telemetry, materialized-view rollups, dbt Gold marts
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    isDefault: true
+    editable: false
+    jsonData:
+      host: $FLEET_CLICKHOUSE_HOST
+      port: $FLEET_CLICKHOUSE_PORT
+      protocol: http
+      secure: false
+      username: $FLEET_CLICKHOUSE_USER
+      defaultDatabase: fleet_analytics
+    secureJsonData:
+      password: $FLEET_CLICKHOUSE_PASSWORD

@@ -1,13 +1,3 @@
-"""DAG documentation read from `include/docs/<dag_id>.md`.
-
-    from dag_docs import load_dag_docs
-
-    docs = load_dag_docs("my_dag")
-    with DAG(..., description=docs.description, doc_md=docs.doc_md):
-
-The first plain paragraph line of the file is the short description; the whole file is `doc_md`.
-"""
-
 from __future__ import annotations
 
 import os

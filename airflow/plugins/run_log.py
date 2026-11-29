@@ -1,11 +1,3 @@
-"""One row per DAG run for `fleet_analytics.dag_run_log`, written by each DAG's `log_run` task.
-
-    row = build_run_row(dag_run, task_instances, exclude={"log_run", "end"})
-    client.command(read_sql("run_log/insert.sql")[0], parameters=row)
-
-`log_run` runs inside the run it records, so the run has no end date yet: the end is "now".
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable

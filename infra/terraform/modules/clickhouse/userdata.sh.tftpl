@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Bootstrap self-hosted ClickHouse on AWS EC2 (private subnet, GP3 EBS hot tier + S3 cold tier).
+# Rendered by Terraform (modules/clickhouse). SQL and XML bodies are the repo's clickhouse/ files.
+set -euo pipefail
+exec > >(tee -a /var/log/fleet-clickhouse-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+
+# ---- 1. Mount the dedicated GP3 data volume BEFORE installing (so packages land on it) ----
+DATA_DEV="/dev/nvme1n1"
+if [ -b "$DATA_DEV" ]; then
+  blkid "$DATA_DEV" >/dev/null || mkfs.ext4 -q "$DATA_DEV"
+  mkdir -p /var/lib/clickhouse
+  DATA_UUID="$(blkid -s UUID -o value "$DATA_DEV")"
+  grep -q "$DATA_UUID" /etc/fstab || echo "UUID=$DATA_UUID /var/lib/clickhouse ext4 defaults,nofail 0 2" >> /etc/fstab
+  mount -a
+fi
+
+# ---- 2. Install ClickHouse LTS ----
+apt-get update -y
+apt-get install -y apt-transport-https ca-certificates curl gnupg
+curl -fsSL 'https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key' | gpg --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/clickhouse-keyring.gpg] https://packages.clickhouse.com/deb lts main" > /etc/apt/sources.list.d/clickhouse.list
+apt-get update -y
+apt-get install -y clickhouse-server clickhouse-client
+chown -R clickhouse:clickhouse /var/lib/clickhouse
+
+# ---- 3. Server configuration ----
+mkdir -p /etc/clickhouse-server/config.d /etc/clickhouse-server/users.d /opt/fleet/sql
+
+cat > /etc/clickhouse-server/config.d/storage_s3.xml <<'XML'
+${storage_policy_xml}
+XML
+
+# s3() table function auth for the lakehouse bucket: EC2 instance profile (IMDSv2), no static keys
+cat > /etc/clickhouse-server/config.d/s3_credentials.xml <<'XML'
+<clickhouse>
+    <s3>
+        <lakehouse>
+            <endpoint>https://${lakehouse_bucket}.s3.${aws_region}.amazonaws.com/</endpoint>
+            <use_environment_credentials>true</use_environment_credentials>
+        </lakehouse>
+    </s3>
+</clickhouse>
+XML
+
+cat > /etc/clickhouse-server/config.d/network.xml <<'XML'
+<clickhouse>
+    <listen_host>0.0.0.0</listen_host>
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+    </prometheus>
+</clickhouse>
+XML
+
+# `default` is localhost-only (break-glass silver_ingest.sh); `fleet_admin` is for Airflow, dbt, Grafana.
+# The fleet_admin plaintext password is in SSM Parameter Store; only its SHA-256 is here.
+cat > /etc/clickhouse-server/users.d/fleet_users.xml <<'XML'
+<clickhouse>
+    <users>
+        <default>
+            <networks replace="replace">
+                <ip>127.0.0.1</ip>
+                <ip>::1</ip>
+            </networks>
+        </default>
+        <fleet_admin>
+            <password_sha256_hex>${admin_password_sha256}</password_sha256_hex>
+            <networks>
+                <ip>::/0</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <access_management>1</access_management>
+        </fleet_admin>
+    </users>
+</clickhouse>
+XML
+
+# ---- 4. Schema (same DDL as Docker / CI) + AWS tiered storage ----
+cat > /opt/fleet/sql/01_schema.sql <<'SQL'
+${schema_sql}
+SQL
+
+cat > /opt/fleet/sql/02_tiered_storage.sql <<'SQL'
+${tiered_storage_sql}
+SQL
+
+cat > /opt/fleet/sql/ingest_01_stage.sql <<'SQL'
+${ingest_stage_sql}
+SQL
+
+cat > /opt/fleet/sql/ingest_02_load.sql <<'SQL'
+${ingest_load_sql}
+SQL
+
+systemctl enable clickhouse-server
+systemctl restart clickhouse-server
+for _ in $(seq 1 90); do clickhouse-client -q "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+clickhouse-client --multiquery < /opt/fleet/sql/01_schema.sql
+clickhouse-client --multiquery < /opt/fleet/sql/02_tiered_storage.sql
+
+# ---- 5. Manual S3 Silver -> ClickHouse ingestion helper ----
+# Scheduling is owned by Airflow (fleet_lakehouse_ingest DAG on the ops host), which runs the same
+# SQL through clickhouse-connect. This script is the runbook's break-glass path: one run, by hand.
+cat > /opt/fleet/silver_ingest.sh <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+BASE_URL="https://${lakehouse_bucket}.s3.${aws_region}.amazonaws.com"
+NOW="$(date -u +%s)"
+DT_GLOB="{$(date -u -d "@$((NOW - 86400))" +%F),$(date -u -d "@$NOW" +%F)}"
+RUN_ID="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
+STAGE_TABLE="lakehouse_ingest_stage_manual_$RUN_ID"
+render() {
+  sed -e "s|{{STAGE_TABLE}}|$STAGE_TABLE|g" \
+      -e "s|{{SILVER_URL}}|$BASE_URL/silver/telemetry|g" \
+      -e "s|{{QUARANTINE_URL}}|$BASE_URL/quarantine/telemetry|g" \
+      -e "s|{{S3_AUTH}}||g" \
+      -e "s|{{DT_GLOB}}|$DT_GLOB|g" \
+      -e "s|{{RUN_ID}}|manual-$RUN_ID|g" "$1"
+}
+# stage -> load -> always drop the staging table
+trap 'clickhouse-client -q "DROP TABLE IF EXISTS fleet_analytics.$STAGE_TABLE"' EXIT
+render /opt/fleet/sql/ingest_01_stage.sql | clickhouse-client --multiquery
+render /opt/fleet/sql/ingest_02_load.sql | clickhouse-client --multiquery
+SH
+chmod 0755 /opt/fleet/silver_ingest.sh
+
+echo "ClickHouse bootstrap complete"

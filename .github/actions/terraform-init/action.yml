@@ -1,0 +1,53 @@
+name: Terraform init (environment)
+description: Build the Lambda bundle, assume the environment's OIDC role, and init remote state.
+
+inputs:
+  environment:
+    description: Terraform environment directory under infra/terraform/environments
+    required: true
+  role-to-assume:
+    description: IAM role ARN (from the bootstrap outputs) for this environment and job type
+    required: true
+  state-bucket:
+    description: Terraform state bucket (bootstrap output TF_STATE_BUCKET)
+    required: true
+  aws-region:
+    description: AWS region
+    default: eu-west-1
+  terraform-version:
+    description: Terraform CLI version
+    default: "1.17.1"
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v6
+      with:
+        python-version: "3.12"
+        enable-cache: true
+
+    - name: Build Lambda bundle and ops bundle
+      shell: bash
+      run: |
+        ./scripts/build_lambda_bundle.sh
+        ./scripts/build_ops_bundle.sh
+
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - name: Configure AWS credentials (GitHub OIDC, no static keys)
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ inputs.role-to-assume }}
+        role-session-name: gha-${{ inputs.environment }}-${{ github.run_id }}
+        aws-region: ${{ inputs.aws-region }}
+
+    - name: terraform init
+      shell: bash
+      working-directory: infra/terraform/environments/${{ inputs.environment }}
+      run: |
+        terraform init -input=false \
+          -backend-config=backend.hcl \
+          -backend-config="bucket=${{ inputs.state-bucket }}"

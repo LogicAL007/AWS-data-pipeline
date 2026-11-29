@@ -1,0 +1,151 @@
+name: CI
+
+# Continuous integration: every push / PR runs code quality, unit + moto AWS tests, real
+# ClickHouse + LocalStack integration with dbt, Terraform static checks for every environment,
+# the Lambda bundle build, the Docker image build, and a full Docker Compose end-to-end run.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  TF_VERSION: "1.17.1"
+  DBT: uvx --from dbt-core~=1.12.0 --with dbt-clickhouse~=1.10.0 dbt
+
+jobs:
+  python:
+    name: Lint, type-check, unit & moto tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-extras --frozen
+      - name: Lint (ruff)
+        run: uv run ruff check src tests airflow
+      - name: Type check (mypy --strict)
+        run: uv run mypy src tests
+      - name: Unit + moto AWS integration tests
+        run: uv run pytest -v -m "not clickhouse" --cov=fleet_telemetry --cov-report=term-missing
+
+  integration:
+    name: ClickHouse + LocalStack integration & dbt
+    runs-on: ubuntu-latest
+    services:
+      localstack:
+        image: localstack/localstack:3.8
+        ports: ["4566:4566"]
+        env:
+          SERVICES: s3
+          AWS_DEFAULT_REGION: eu-west-1
+        options: >-
+          --health-cmd "curl -fs http://localhost:4566/_localstack/health"
+          --health-interval 5s --health-timeout 3s --health-retries 30
+      # Service containers start before checkout, so they cannot read .env; these values
+      # must match .env.example (the "Load .env.example" step exports it for every later step).
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8-alpine
+        ports: ["8123:8123"]
+        env:
+          CLICKHOUSE_USER: fleet_admin
+          CLICKHOUSE_PASSWORD: fleet_local_dev
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        options: >-
+          --health-cmd "wget --spider -q http://127.0.0.1:8123/ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      REQUIRE_CLICKHOUSE: "1"
+      LOCALSTACK_URL: http://localhost:4566
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load .env.example (dbt and the CLIs have no defaults)
+        run: |
+          cp .env.example .env
+          set -a; . ./.env; set +a
+          for key in $(grep -oE '^[A-Z0-9_]+' .env.example); do echo "$key=${!key}" >> "$GITHUB_ENV"; done
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-extras --frozen
+      - name: Apply ClickHouse schema
+        run: uv run fleet-ch-migrate
+      - name: ClickHouse integration tests (push loader, MVs, S3 pull ingestion)
+        run: uv run pytest -v -m clickhouse
+      - name: Seed telemetry for dbt
+        run: uv run fleet-bridge --source simulator --sink local-lakehouse --clickhouse on --max-events 400
+      - name: dbt build (models + data tests)
+        run: ${{ env.DBT }} build --project-dir airflow/include/sql/dbt --profiles-dir airflow/include/sql/dbt
+      - name: dbt source freshness
+        run: ${{ env.DBT }} source freshness --project-dir airflow/include/sql/dbt --profiles-dir airflow/include/sql/dbt
+
+  terraform:
+    name: Terraform fmt & validate (bootstrap, dev, prod)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - name: Build Lambda bundle (arm64, python3.12) and ops bundle
+        run: |
+          ./scripts/build_lambda_bundle.sh
+          ./scripts/build_ops_bundle.sh
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - name: terraform fmt
+        run: terraform fmt -check -recursive infra/terraform
+      - name: terraform validate
+        run: |
+          for d in bootstrap environments/dev environments/prod; do
+            echo "::group::$d"
+            (cd "infra/terraform/$d" && terraform init -backend=false -input=false && terraform validate)
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lambda-bundle
+          path: dist/lambda_bundle.zip
+          retention-days: 7
+
+  e2e:
+    name: Docker Compose end-to-end (LocalStack, ClickHouse, Airflow, Grafana)
+    runs-on: ubuntu-latest
+    needs: [python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-extras --frozen
+      - name: Create .env (compose has no inline defaults)
+        run: |
+          cp .env.example .env
+          cp airflow/.env.example airflow/.env
+      - name: Build image and start stack
+        run: make up
+      - name: Airflow DAG integrity tests (in the Airflow image)
+        run: make airflow-test
+      - name: End-to-end smoke test
+        run: make e2e
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose -f docker/docker-compose.yml -f docker/compose.ops.yml --env-file .env logs --tail=200
+      - name: Tear down
+        if: always()
+        run: make down
