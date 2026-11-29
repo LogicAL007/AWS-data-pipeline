@@ -1,0 +1,188 @@
+# KPIs: business metrics computed from the star schema, one table per audience.
+# Contracts are enforced: names + ClickHouse types are the Grafana dashboard's interface.
+version: 2
+
+models:
+  - name: kpi_route_on_time_daily
+    description: 'Route on-time performance (3-minute SLA, var `late_threshold_sec`) and safety. Grain: one row
+      per route per UTC day. Read by the Grafana route table.'
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - event_date
+              - operator_id
+              - transport_mode
+              - route_short_name
+    columns:
+      - name: date_key
+        data_type: UInt32
+      - name: route_key
+        data_type: UInt64
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_route')
+                field: route_key
+      - name: event_date
+        data_type: Date
+        data_tests:
+          - not_null
+      - name: operator_id
+        data_type: String
+      - name: transport_mode
+        data_type: String
+      - name: route_short_name
+        data_type: String
+        data_tests:
+          - not_null
+      - name: total_observations
+        data_type: UInt64
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: distinct_vehicles
+        data_type: UInt64
+      - name: avg_speed_kph
+        data_type: Nullable(Float64)
+      - name: avg_delay_sec
+        data_type: Nullable(Float64)
+      - name: p95_worst_delay_sec
+        data_type: Nullable(Float64)
+      - name: on_time_pct_3m_sla
+        data_type: Float64
+        description: '% of observations no more than 3 minutes late (unknown delay counts as on time).'
+        data_tests:
+          - &id001
+            accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: severe_delay_events
+        data_type: UInt64
+      - name: critical_safety_events
+        data_type: UInt64
+
+  - name: kpi_vehicle_maintenance_risk
+    description: 'Predictive maintenance and safety risk per vehicle over its observed history: harsh braking, door
+      anomalies, GPS degradation, offline replays and mileage. Weights / tiers: var `maintenance_risk`. Grain: one
+      row per vehicle.'
+    columns:
+      - name: vehicle_key
+        data_type: UInt64
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_vehicle')
+                field: vehicle_key
+      - name: vehicle_id
+        data_type: String
+        data_tests:
+          - not_null
+      - name: operator_id
+        data_type: String
+      - name: transport_mode
+        data_type: String
+      - name: last_seen_ts
+        data_type: DateTime64(3, 'UTC')
+      - name: latest_odometer_m
+        data_type: Nullable(Int64)
+      - name: observed_distance_m
+        data_type: Int64
+      - name: total_events
+        data_type: UInt64
+      - name: harsh_braking_events
+        data_type: UInt64
+      - name: harsh_accel_events
+        data_type: UInt64
+      - name: door_open_moving_events
+        data_type: UInt64
+      - name: gps_degraded_events
+        data_type: UInt64
+      - name: offline_replay_events
+        data_type: UInt64
+      - name: maintenance_risk_score
+        data_type: Float64
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: risk_tier
+        data_type: String
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - LOW
+                  - MEDIUM
+                  - HIGH
+
+  - name: kpi_fleet_daily
+    description: 'Fleet-wide service, safety and data-freshness KPIs. Grain: one row per UTC day. Additive totals
+      are kept beside each ratio so OKRs can re-aggregate any period.'
+    columns:
+      - name: date_key
+        data_type: UInt32
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: event_date
+        data_type: Date
+      - name: year_quarter
+        data_type: String
+      - name: day_name
+        data_type: String
+      - name: is_weekend
+        data_type: UInt8
+      - name: active_vehicles
+        data_type: UInt64
+      - name: active_operators
+        data_type: UInt64
+      - name: total_events
+        data_type: UInt64
+      - name: late_events
+        data_type: UInt64
+      - name: severe_late_events
+        data_type: UInt64
+      - name: harsh_braking_events
+        data_type: UInt64
+      - name: critical_anomaly_events
+        data_type: UInt64
+      - name: gps_degraded_events
+        data_type: UInt64
+      - name: offline_replay_events
+        data_type: UInt64
+      - name: ingestion_lag_sec_sum
+        data_type: Int64
+      - name: on_time_pct
+        data_type: Float64
+        data_tests:
+          - *id001
+      - name: severe_late_pct
+        data_type: Float64
+        data_tests:
+          - *id001
+      - name: harsh_braking_per_1k_events
+        data_type: Float64
+      - name: critical_anomalies_per_1k_events
+        data_type: Float64
+      - name: gps_degraded_pct
+        data_type: Float64
+        data_tests:
+          - *id001
+      - name: offline_replay_pct
+        data_type: Float64
+        data_tests:
+          - *id001
+      - name: avg_ingestion_lag_sec
+        data_type: Float64
+        description: Average `ingested_ts - event_ts`; offline replays raise it.

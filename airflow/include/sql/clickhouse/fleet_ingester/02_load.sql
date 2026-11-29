@@ -1,0 +1,83 @@
+INSERT INTO fleet_analytics.raw_telemetry_events
+SELECT
+    event_id,
+    schema_version,
+    event_type,
+    transport_mode,
+    operator_id,
+    vehicle_id,
+    route_id,
+    route_short_name,
+    direction_id,
+    headsign,
+    event_ts,
+    ingested_ts,
+    assumeNotNull(latitude),
+    assumeNotNull(longitude),
+    speed_mps,
+    speed_kph,
+    acceleration_mps2,
+    heading_deg,
+    odometer_m,
+    delay_sec,
+    CAST(door_open, 'Nullable(UInt8)'),
+    location_source,
+    occupancy_level,
+    toUInt8(is_offline_replay),
+    anomaly_codes,
+    toUInt8(has_critical_anomaly)
+FROM
+    s3(
+        '{{SILVER_URL}}/dt={{DT_GLOB}}/*.parquet'{{S3_AUTH}}, 'Parquet',
+        'event_id String, schema_version String, event_type String, transport_mode String,
+     operator_id String, vehicle_id String, route_id String, route_short_name String,
+     direction_id String, headsign String, event_ts DateTime64(3, \'UTC\'),
+     ingested_ts DateTime64(3, \'UTC\'), latitude Nullable(Float64), longitude Nullable(Float64),
+     speed_mps Nullable(Float32), speed_kph Nullable(Float32), acceleration_mps2 Nullable(Float32),
+     heading_deg Nullable(Int16), odometer_m Nullable(Int64), delay_sec Nullable(Int32),
+     door_open Nullable(Bool), location_source String, occupancy_level Nullable(Int16),
+     is_offline_replay Bool, anomaly_codes Array(String), has_critical_anomaly Bool'
+    )
+WHERE _path IN (
+    SELECT path FROM fleet_analytics.{{STAGE_TABLE}}
+    WHERE layer = 'silver'
+)
+AND _path NOT IN (
+    SELECT path FROM fleet_analytics.lakehouse_ingest_log
+    WHERE layer = 'silver'
+);
+
+INSERT INTO fleet_analytics.quarantined_telemetry_events
+SELECT
+    event_id,
+    vehicle_id,
+    operator_id,
+    event_ts,
+    ingested_ts,
+    quarantine_reasons,
+    raw_payload
+FROM
+    s3(
+        '{{QUARANTINE_URL}}/dt={{DT_GLOB}}/*.parquet'{{S3_AUTH}}, 'Parquet',
+        'event_id String, vehicle_id String, operator_id String, event_ts DateTime64(3, \'UTC\'),
+     ingested_ts DateTime64(3, \'UTC\'), quarantine_reasons Array(String), raw_payload String'
+    )
+WHERE _path IN (
+    SELECT path FROM fleet_analytics.{{STAGE_TABLE}}
+    WHERE layer = 'quarantine'
+)
+AND _path NOT IN (
+    SELECT path FROM fleet_analytics.lakehouse_ingest_log
+    WHERE layer = 'quarantine'
+);
+
+INSERT INTO fleet_analytics.lakehouse_ingest_log (layer, path, run_id)
+SELECT
+    layer,
+    path,
+    '{{RUN_ID}}'
+FROM fleet_analytics.{{STAGE_TABLE}}
+WHERE (layer, path) NOT IN (SELECT
+    layer,
+    path
+FROM fleet_analytics.lakehouse_ingest_log);

@@ -1,0 +1,44 @@
+version: 2
+
+seeds:
+  - name: okr_targets
+    description: >
+      OKR targets: one row per key result per period. Edit this file to set next quarter's
+      targets; `metric` must be one of the KPIs that okr_key_results knows how to compute.
+    config:
+      column_types:
+        objective_id: String
+        objective: String
+        key_result_id: String
+        key_result: String
+        metric: String
+        direction: String
+        target_value: Float64
+        period_start: Date
+        period_end: Date
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["key_result_id", "period_start"]
+    columns:
+      - name: key_result_id
+        data_tests:
+          - not_null
+      - name: metric
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["on_time_pct", "severe_late_pct", "harsh_braking_per_1k_events",
+                         "critical_anomalies_per_1k_events", "gps_degraded_pct",
+                         "offline_replay_pct", "avg_ingestion_lag_sec", "active_vehicles"]
+      - name: direction
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["higher_is_better", "lower_is_better"]
+      - name: target_value
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0

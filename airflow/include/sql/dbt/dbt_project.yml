@@ -1,0 +1,97 @@
+name: "fleet_telemetry_analytics"
+version: "1.1.0"
+config-version: 2
+require-dbt-version: [">=1.10.0", "<2.0.0"]
+
+profile: "fleet_clickhouse"
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+# ---------------------------------------------------------------------------------------------
+# Business rules live here, not in SQL. Override per run, e.g.
+#   dbt build --vars '{incremental_lookback_days: 7}'
+# ---------------------------------------------------------------------------------------------
+vars:
+  # HSL delay convention: negative delay_sec = behind schedule
+  late_threshold_sec: -180          # "late" for the 3-minute on-time SLA
+  severe_late_threshold_sec: -600   # "severely late" (10 minutes)
+  # Incremental models re-process this many trailing days to absorb late / offline replays
+  incremental_lookback_days: 2
+  maintenance_risk:
+    harsh_braking_points: 15
+    door_open_moving_points: 25
+    harsh_accel_points: 5
+    gps_degraded_points: 3
+    offline_replay_points: 2
+    high_mileage_threshold_m: 500000
+    high_mileage_points: 15
+    max_score: 100
+    tier_high_min_score: 60
+    tier_medium_min_score: 25
+  # dim_date spans this date to the end of next year
+  date_spine_start: "2026-01-01"
+  # OKR status: a key result below its target but at or above this attainment % is AT_RISK
+  okr_at_risk_min_attainment_pct: 90
+
+# ---------------------------------------------------------------------------------------------
+# Layer configs: staging (clean) -> intermediate (reusable logic) -> marts
+#   marts/core: Kimball star schema (conformed dimensions + facts at a declared grain)
+#   marts/kpi:  business metrics (KPIs) computed from the star, one table per audience
+#   marts/okr:  objectives and key results: KPI actuals vs the targets in seeds/okr_targets.csv
+# ---------------------------------------------------------------------------------------------
+models:
+  fleet_telemetry_analytics:
+    +engine: MergeTree()
+    # Incremental models never silently drift: a schema change needs `--full-refresh`
+    +on_schema_change: fail
+    +meta:
+      owner: data-platform
+
+    staging:
+      +materialized: view
+      +tags: ["staging"]
+      +docs:
+        node_color: "#8FA1B3"
+
+    intermediate:
+      +materialized: view
+      +tags: ["intermediate"]
+      +docs:
+        node_color: "#C9A227"
+
+    marts:
+      +materialized: table
+      +tags: ["marts"]
+      +contract:
+        enforced: true
+      core:
+        +tags: ["core", "kimball"]
+        +docs:
+          node_color: "#1565C0"
+      kpi:
+        +tags: ["kpi"]
+        +docs:
+          node_color: "#2E7D32"
+      okr:
+        +tags: ["okr"]
+        +docs:
+          node_color: "#6A1B9A"
+
+seeds:
+  fleet_telemetry_analytics:
+    +tags: ["seeds"]
+    +docs:
+      node_color: "#6A1B9A"
+
+data_tests:
+  fleet_telemetry_analytics:
+    +severity: error

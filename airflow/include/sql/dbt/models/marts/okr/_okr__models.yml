@@ -1,0 +1,102 @@
+# OKRs: objectives and key results, scored against seeds/okr_targets.csv.
+version: 2
+
+models:
+  - name: okr_key_results
+    description: 'Key-result progress, period to date: the actual (re-aggregated from `kpi_fleet_daily`) vs the
+      target in seed `okr_targets`. Grain: one row per key result per period.'
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - key_result_id
+              - period_start
+    columns:
+      - name: objective_id
+        data_type: String
+      - name: objective
+        data_type: String
+      - name: key_result_id
+        data_type: String
+        data_tests:
+          - not_null
+      - name: key_result
+        data_type: String
+      - name: metric
+        data_type: String
+      - name: direction
+        data_type: String
+      - name: target_value
+        data_type: Float64
+      - name: period_start
+        data_type: Date
+      - name: period_end
+        data_type: Date
+      - name: days_measured
+        data_type: UInt64
+      - name: measured_through
+        data_type: Nullable(Date)
+      - name: actual_value
+        data_type: Nullable(Float64)
+        description: NULL until the period has telemetry.
+      - name: attainment_pct
+        data_type: Nullable(Float64)
+        description: 100 = target met; lower = how close the actual is to the target.
+        data_tests:
+          - &id001
+            accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: status
+        data_type: String
+        description: ON_TRACK (met), AT_RISK (attainment >= var `okr_at_risk_min_attainment_pct`), OFF_TRACK, NO_DATA.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: &id002
+                  - ON_TRACK
+                  - AT_RISK
+                  - OFF_TRACK
+                  - NO_DATA
+
+  - name: okr_objective_progress
+    description: 'Objective progress rolled up from its key results; an objective is as healthy as its worst key
+      result. Grain: one row per objective per period.'
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - objective_id
+              - period_start
+    columns:
+      - name: objective_id
+        data_type: String
+        data_tests:
+          - not_null
+      - name: period_start
+        data_type: Date
+      - name: objective
+        data_type: String
+      - name: period_end
+        data_type: Date
+      - name: key_results
+        data_type: UInt64
+      - name: on_track
+        data_type: UInt64
+      - name: at_risk
+        data_type: UInt64
+      - name: off_track
+        data_type: UInt64
+      - name: no_data
+        data_type: UInt64
+      - name: avg_attainment_pct
+        data_type: Nullable(Float64)
+        data_tests:
+          - *id001
+      - name: status
+        data_type: String
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: *id002

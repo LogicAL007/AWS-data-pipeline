@@ -1,0 +1,278 @@
+# Kimball star schema: conformed dimensions (dim_*) and periodic snapshot facts (fct_*).
+# Facts hold surrogate keys + measures; dimensions hold descriptive attributes. Keys come from the
+# surrogate_key macro in int_telemetry_events_flagged, so they conform across every fact.
+version: 2
+
+models:
+  - name: dim_date
+    description: 'Conformed date dimension. Grain: one row per calendar day, from var `date_spine_start` to the
+      end of next year.'
+    columns:
+      - name: date_key
+        data_type: UInt32
+        description: Surrogate key, YYYYMMDD.
+        data_tests:
+          - not_null
+          - unique
+      - name: date_day
+        data_type: Date
+      - name: year
+        data_type: UInt16
+      - name: quarter
+        data_type: UInt8
+      - name: year_quarter
+        data_type: String
+        description: e.g. `2026-Q4`; the OKR period label.
+      - name: month
+        data_type: UInt8
+      - name: month_name
+        data_type: String
+      - name: iso_week
+        data_type: UInt8
+      - name: day_of_month
+        data_type: UInt8
+      - name: day_of_week
+        data_type: UInt8
+        description: 1 = Monday ... 7 = Sunday.
+      - name: day_name
+        data_type: String
+      - name: is_weekend
+        data_type: UInt8
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - 0
+                  - 1
+                quote: false
+
+  - name: dim_operator
+    description: 'Conformed operator dimension (type 1). Grain: one row per HSL operator code.'
+    columns:
+      - name: operator_key
+        data_type: UInt64
+        description: 'Surrogate key: hash of `operator_id`.'
+        data_tests:
+          - not_null
+          - unique
+      - name: operator_id
+        data_type: String
+        data_tests:
+          - not_null
+      - name: first_active_date
+        data_type: Date
+      - name: last_active_date
+        data_type: Date
+
+  - name: dim_vehicle
+    description: 'Conformed vehicle dimension (type 1: latest attribute values). Grain: one row per operator-qualified
+      vehicle.'
+    columns:
+      - name: vehicle_key
+        data_type: UInt64
+        description: 'Surrogate key: hash of (`operator_id`, `vehicle_id`).'
+        data_tests:
+          - not_null
+          - unique
+      - name: operator_key
+        data_type: UInt64
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_operator')
+                field: operator_key
+      - name: vehicle_id
+        data_type: String
+        data_tests:
+          - not_null
+      - name: operator_id
+        data_type: String
+      - name: transport_mode
+        data_type: String
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - bus
+                  - tram
+                  - train
+                  - metro
+                  - ferry
+                  - ubus
+                  - robot
+                  - unknown
+      - name: latest_route
+        data_type: String
+        description: Route of the most recent event (`UNASSIGNED` when none).
+      - name: first_seen_ts
+        data_type: DateTime64(3, 'UTC')
+      - name: last_seen_ts
+        data_type: DateTime64(3, 'UTC')
+
+  - name: dim_route
+    description: 'Conformed route dimension. Grain: one row per operator x transport mode x route_short_name.'
+    columns:
+      - name: route_key
+        data_type: UInt64
+        description: 'Surrogate key: hash of (`operator_id`, `transport_mode`, `route_short_name`).'
+        data_tests:
+          - not_null
+          - unique
+      - name: operator_key
+        data_type: UInt64
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_operator')
+                field: operator_key
+      - name: operator_id
+        data_type: String
+      - name: transport_mode
+        data_type: String
+      - name: route_short_name
+        data_type: String
+        description: '`UNASSIGNED` for events without a route.'
+        data_tests:
+          - not_null
+      - name: first_active_date
+        data_type: Date
+      - name: last_active_date
+        data_type: Date
+
+  - name: fct_vehicle_daily
+    description: 'Periodic snapshot fact. Grain: one row per vehicle per UTC day. Additive measures. Incremental
+      by `event_date`.'
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - date_key
+              - vehicle_key
+    columns:
+      - name: date_key
+        data_type: UInt32
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: vehicle_key
+        data_type: UInt64
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_vehicle')
+                field: vehicle_key
+      - name: operator_key
+        data_type: UInt64
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_operator')
+                field: operator_key
+      - name: event_date
+        data_type: Date
+        description: Partition column (same day as `date_key`).
+        data_tests:
+          - not_null
+      - name: first_event_ts
+        data_type: DateTime64(3, 'UTC')
+      - name: last_event_ts
+        data_type: DateTime64(3, 'UTC')
+      - name: min_odometer_m
+        data_type: Nullable(Int64)
+      - name: max_odometer_m
+        data_type: Nullable(Int64)
+      - name: total_events
+        data_type: UInt64
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: late_events
+        data_type: UInt64
+      - name: severe_late_events
+        data_type: UInt64
+      - name: harsh_braking_events
+        data_type: UInt64
+      - name: harsh_accel_events
+        data_type: UInt64
+      - name: door_open_moving_events
+        data_type: UInt64
+      - name: gps_degraded_events
+        data_type: UInt64
+      - name: offline_replay_events
+        data_type: UInt64
+      - name: critical_anomaly_events
+        data_type: UInt64
+      - name: ingestion_lag_sec_sum
+        data_type: Int64
+        description: Sum of `ingested_ts - event_ts` in seconds; divide by `total_events` for the average.
+
+  - name: fct_route_daily
+    description: 'Periodic snapshot fact. Grain: one row per route per UTC day. Sums and counts are additive; `distinct_vehicles`
+      and `p95_worst_delay_sec` are valid only at this grain. Incremental by `event_date`.'
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - date_key
+              - route_key
+    columns:
+      - name: date_key
+        data_type: UInt32
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: route_key
+        data_type: UInt64
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_route')
+                field: route_key
+      - name: operator_key
+        data_type: UInt64
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_operator')
+                field: operator_key
+      - name: event_date
+        data_type: Date
+        description: Partition column (same day as `date_key`).
+        data_tests:
+          - not_null
+      - name: total_observations
+        data_type: UInt64
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: distinct_vehicles
+        data_type: UInt64
+      - name: speed_kph_sum
+        data_type: Nullable(Float64)
+      - name: speed_observations
+        data_type: UInt64
+      - name: delay_sec_sum
+        data_type: Nullable(Int64)
+      - name: delay_observations
+        data_type: UInt64
+      - name: p95_worst_delay_sec
+        data_type: Nullable(Float64)
+        description: 5th percentile of `delay_sec` (negative = late), i.e. the p95 worst lateness.
+      - name: late_events
+        data_type: UInt64
+      - name: severe_late_events
+        data_type: UInt64
+      - name: critical_anomaly_events
+        data_type: UInt64

@@ -1,0 +1,22 @@
+# Connection settings come from the environment only (repo .env via `make dbt-build`;
+# CI exports .env.example). No defaults: dbt fails fast if a variable is missing.
+fleet_clickhouse:
+  target: dev
+  outputs:
+    dev:
+      type: clickhouse
+      schema: fleet_analytics
+      host: "{{ env_var('CLICKHOUSE_HOST') }}"
+      port: "{{ env_var('CLICKHOUSE_PORT') | int }}"
+      user: "{{ env_var('CLICKHOUSE_USER') }}"
+      password: "{{ env_var('CLICKHOUSE_PASSWORD') }}"
+      secure: false
+    prod:
+      type: clickhouse
+      schema: fleet_analytics
+      host: "{{ env_var('CLICKHOUSE_HOST') }}"
+      port: "{{ env_var('CLICKHOUSE_PORT') | int }}"
+      user: "{{ env_var('CLICKHOUSE_USER') }}"
+      password: "{{ env_var('CLICKHOUSE_PASSWORD') }}"
+      secure: true
+      verify: true

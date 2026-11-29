@@ -1,0 +1,54 @@
+version: 2
+
+# Grafana dashboards provisioned from grafana/dashboards/*.json (ClickHouse is their only datasource).
+exposures:
+  - name: fleet_command_center
+    label: Fleet Command Center (Grafana)
+    type: dashboard
+    maturity: medium
+    url: http://localhost:3000/d/fleet-command-center
+    description: >
+      Live operations: materialized-view rollups, plus the headline route SLA, maintenance risk
+      and OKR objective panels. grafana/dashboards/fleet-command-center.json.
+    depends_on:
+      - ref('kpi_route_on_time_daily')
+      - ref('kpi_vehicle_maintenance_risk')
+      - ref('okr_objective_progress')
+      - source('fleet_raw', 'raw_telemetry_events')
+      - source('fleet_raw', 'agg_fleet_1m')
+      - source('fleet_raw', 'agg_vehicle_health_hourly')
+      - source('fleet_raw', 'quarantined_telemetry_events')
+    owner:
+      name: Data Platform
+
+  - name: fleet_kpis
+    label: Fleet KPIs (Grafana)
+    type: dashboard
+    maturity: medium
+    url: http://localhost:3000/d/fleet-kpis
+    description: >
+      Daily fleet, route and maintenance KPIs with mode / operator filters.
+      grafana/dashboards/fleet-kpis.json.
+    depends_on:
+      - ref('kpi_fleet_daily')
+      - ref('kpi_route_on_time_daily')
+      - ref('kpi_vehicle_maintenance_risk')
+      - ref('dim_route')
+      - ref('dim_operator')
+    owner:
+      name: Data Platform
+
+  - name: fleet_okrs
+    label: Fleet OKRs (Grafana)
+    type: dashboard
+    maturity: medium
+    url: http://localhost:3000/d/fleet-okrs
+    description: >
+      Objective and key-result progress per quarter, with each key result's daily actual vs
+      target. grafana/dashboards/fleet-okrs.json.
+    depends_on:
+      - ref('okr_objective_progress')
+      - ref('okr_key_results')
+      - ref('kpi_fleet_daily')
+    owner:
+      name: Data Platform
