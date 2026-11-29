@@ -88,6 +88,7 @@ module "orchestration" {
   clickhouse_database               = var.clickhouse_database
   clickhouse_password_ssm_parameter = local.clickhouse_password_ssm
   fleet_ingest_schedule             = var.fleet_ingest_schedule
+  fleet_transform_schedule          = var.fleet_transform_schedule
 }
 
 module "observability" {

@@ -13,3 +13,4 @@ clickhouse_ebs_volume_size_gb       = 500
 log_retention_days                  = 90
 ops_instance_type                   = "t4g.xlarge"
 fleet_ingest_schedule               = "*/15 * * * *"
+fleet_transform_schedule            = "*/15 * * * *"

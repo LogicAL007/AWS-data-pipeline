@@ -1,4 +1,9 @@
-INSERT INTO {{CLICKHOUSE_DATABASE}}.raw_telemetry_events
+DROP TABLE IF EXISTS {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}_events;
+
+CREATE TABLE {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}_events
+ENGINE = MergeTree()
+ORDER BY (operator_id, transport_mode, vehicle_id, event_ts, event_id)
+AS
 SELECT
     event_id,
     schema_version,
@@ -12,20 +17,20 @@ SELECT
     headsign,
     event_ts,
     ingested_ts,
-    assumeNotNull(latitude),
-    assumeNotNull(longitude),
+    assumeNotNull(latitude) AS latitude,
+    assumeNotNull(longitude) AS longitude,
     speed_mps,
     speed_kph,
     acceleration_mps2,
     heading_deg,
     odometer_m,
     delay_sec,
-    CAST(door_open, 'Nullable(UInt8)'),
+    CAST(door_open, 'Nullable(UInt8)') AS door_open,
     location_source,
     occupancy_level,
-    toUInt8(is_offline_replay),
+    toUInt8(is_offline_replay) AS is_offline_replay,
     anomaly_codes,
-    toUInt8(has_critical_anomaly)
+    toUInt8(has_critical_anomaly) AS has_critical_anomaly
 FROM
     s3(
         '{{SILVER_URL}}/dt={{DT_GLOB}}/*.parquet'{{S3_AUTH}}, 'Parquet',
@@ -45,6 +50,20 @@ WHERE _path IN (
 AND _path NOT IN (
     SELECT path FROM {{CLICKHOUSE_DATABASE}}.lakehouse_ingest_log
     WHERE layer = 'silver'
+)
+ORDER BY ingested_ts DESC
+LIMIT 1 BY event_id;
+
+INSERT INTO {{CLICKHOUSE_DATABASE}}.raw_telemetry_events
+SELECT *
+FROM {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}_events
+WHERE (operator_id, transport_mode, vehicle_id, event_ts, event_id) NOT IN (
+    SELECT operator_id, transport_mode, vehicle_id, event_ts, event_id
+    FROM {{CLICKHOUSE_DATABASE}}.raw_telemetry_events
+    WHERE (operator_id, transport_mode, vehicle_id, event_ts, event_id) IN (
+        SELECT operator_id, transport_mode, vehicle_id, event_ts, event_id
+        FROM {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}_events
+    )
 );
 
 INSERT INTO {{CLICKHOUSE_DATABASE}}.quarantined_telemetry_events

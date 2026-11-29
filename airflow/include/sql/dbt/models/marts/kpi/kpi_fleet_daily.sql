@@ -1,8 +1,20 @@
-{{ config(order_by='(date_key)') }}
+{{
+    config(
+        materialized='incremental',
+        incremental_strategy='insert_overwrite',
+        partition_by='event_date',
+        order_by='(date_key)',
+    )
+}}
 
 -- KPI (fleet): fleet-wide daily service, safety and data-freshness KPIs. Grain: one row per UTC day.
 -- The additive totals are kept beside each ratio so okr_key_results can re-aggregate any period.
-WITH daily AS (
+WITH facts AS (
+    SELECT * FROM {{ ref('fct_vehicle_daily') }}
+    {{ lookback_filter('event_date') }}
+),
+
+daily AS (
     SELECT
         date_key,
         any(event_date)                 AS event_date,
@@ -16,7 +28,7 @@ WITH daily AS (
         sum(gps_degraded_events)        AS gps_degraded_events,
         sum(offline_replay_events)      AS offline_replay_events,
         sum(ingestion_lag_sec_sum)      AS ingestion_lag_sec_sum
-    FROM {{ ref('fct_vehicle_daily') }}
+    FROM facts
     GROUP BY date_key
 )
 

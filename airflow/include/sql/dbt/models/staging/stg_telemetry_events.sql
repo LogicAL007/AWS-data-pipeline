@@ -1,8 +1,10 @@
--- Staging: one row per telemetry event. Cleaning only (dedup, empty string -> NULL, lag).
+-- Staging: one row per telemetry event. Cleaning only (empty string -> NULL, ingestion lag).
 -- Business rules (SLA lateness, anomaly flags) live in the intermediate layer.
+-- No FINAL: the ingest load (fleet_ingester/02_load.sql) deduplicates on write, so the raw table
+-- already holds one row per event_id and incremental models can prune by event date cheaply.
+-- ReplacingMergeTree stays as a safety net for the direct push loader.
 WITH source AS (
-    -- FINAL collapses ReplacingMergeTree duplicates from at-least-once delivery
-    SELECT * FROM {{ source('fleet_raw', 'raw_telemetry_events') }} FINAL
+    SELECT * FROM {{ source('fleet_raw', 'raw_telemetry_events') }}
 )
 
 SELECT

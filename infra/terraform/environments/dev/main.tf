@@ -19,6 +19,7 @@ module "platform" {
   ops_bundle_path                          = var.ops_bundle_path
   ops_instance_type                        = var.ops_instance_type
   fleet_ingest_schedule                    = var.fleet_ingest_schedule
+  fleet_transform_schedule                 = var.fleet_transform_schedule
   log_retention_days                       = var.log_retention_days
   alert_email                              = var.alert_email
 }

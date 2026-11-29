@@ -83,8 +83,14 @@ new_rows() { [ "$(ch_rows)" -gt "$rows_before" ]; }
 wait_until 180 5 "fleet_lakehouse_ingest to load the new Silver files into ClickHouse" new_rows \
   || fail "Silver is in S3 but no new rows in ClickHouse: check the fleet_lakehouse_ingest run" airflow-scheduler clickhouse
 
+echo "Triggering Airflow fleet_dbt_transform DAG (it otherwise runs every 15 minutes)..."
+"${COMPOSE[@]}" exec -T airflow-scheduler airflow dags unpause fleet_dbt_transform >/dev/null \
+  || fail "could not unpause fleet_dbt_transform" airflow-scheduler
+"${COMPOSE[@]}" exec -T airflow-scheduler airflow dags trigger fleet_dbt_transform --conf '{"force": true}' >/dev/null \
+  || fail "could not trigger fleet_dbt_transform" airflow-scheduler
+
 marts_rebuilt() { [ "$(route_kpi_obs)" -gt "$kpi_before" ]; }
-wait_until 300 10 "the asset-triggered fleet_dbt_transform to rebuild the KPI marts" marts_rebuilt \
+wait_until 300 10 "fleet_dbt_transform to rebuild the KPI marts" marts_rebuilt \
   || fail "new rows in ClickHouse but kpi_route_on_time_daily did not grow: check the fleet_dbt_transform run" airflow-scheduler
 
 twins=$("${AWS_LOCAL[@]}" dynamodb scan --table-name "$TABLE" --select COUNT --query Count --output text 2>/dev/null || echo 0)

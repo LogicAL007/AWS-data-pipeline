@@ -200,6 +200,7 @@ resource "aws_instance" "ops" {
     clickhouse_host     = var.clickhouse_private_ip
     clickhouse_database = var.clickhouse_database
     ingest_schedule     = var.fleet_ingest_schedule
+    transform_schedule  = var.fleet_transform_schedule
   }))
   user_data_replace_on_change = true
 

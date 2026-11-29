@@ -75,6 +75,10 @@ variable "fleet_ingest_schedule" {
   type = string
 }
 
+variable "fleet_transform_schedule" {
+  type = string
+}
+
 variable "ops_bundle_path" {
   type        = string
   default     = "../../../../dist/ops_bundle.tar.gz"

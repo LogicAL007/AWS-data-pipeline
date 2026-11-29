@@ -109,7 +109,13 @@ def test_dbt_dag_is_rendered_by_cosmos(dagbag: DagBag) -> None:
     outlet = dag.get_task("end").outlets[0]
     assert (outlet.name, outlet.uri) == (os.environ["FLEET_DBT_MARTS_ASSET_NAME"], os.environ["FLEET_DBT_MARTS_ASSET_URI"])
     assert dag.get_task("drop_stale_dbt_intermediate").downstream_task_ids >= {"dbt.stg_telemetry_events_run"}
-    assert os.environ["FLEET_RAW_EVENTS_ASSET_NAME"] in str(dag.timetable.asset_condition)
+    order = ["start", "wait_for_previous_run", "check_for_new_data", "drop_stale_dbt_intermediate"]
+    for up, down in pairwise(order):
+        assert down in dag.get_task(up).downstream_task_ids
+    assert dag.schedule == os.environ["FLEET_TRANSFORM_SCHEDULE"]
+    assert dag.params["force"] is False
+    inlet = dag.get_task("check_for_new_data").inlets[0]
+    assert inlet.name == os.environ["FLEET_RAW_EVENTS_ASSET_NAME"]
 
 
 def test_dbt_docs_dag_shape(dagbag: DagBag) -> None:
@@ -147,7 +153,9 @@ def test_ingest_sql_is_read_from_files_and_rendered() -> None:
     stage = m.read_sql("fleet_ingester/01_stage.sql", **values)
     load_ = m.read_sql("fleet_ingester/02_load.sql", **values)
     assert [s.split()[0] for s in stage] == ["DROP", "CREATE", "INSERT", "INSERT"]
-    assert len(load_) == 3
+    assert [s.split()[0] for s in load_] == ["DROP", "CREATE", "INSERT", "INSERT", "INSERT"]
+    assert f"{values['STAGE_TABLE']}_events" in load_[1] and "LIMIT 1 BY event_id" in load_[1]
+    assert "NOT IN" in load_[2] and "(operator_id, transport_mode, vehicle_id, event_ts, event_id)" in load_[2]
     rendered = "\n".join(stage + load_)
     assert "{{" not in rendered and values["STAGE_TABLE"] in rendered
     assert len(m.read_sql("run_log/create.sql")) == 1
@@ -167,3 +175,59 @@ def test_every_dag_keeps_start_and_end_operators(dagbag: DagBag, dag_id: str) ->
     dag = dagbag.get_dag(dag_id)
     for task_id in ("start", "end"):
         assert dag.get_task(task_id).task_type == "EmptyOperator"
+
+
+@pytest.mark.parametrize(("params", "new_files", "expected"), [
+    ({"force": True}, None, True),
+    ({"force": False}, 3, True),
+    ({"force": False}, 0, False),
+])
+def test_check_for_new_data(
+    monkeypatch: pytest.MonkeyPatch, params: dict[str, bool], new_files: int | None, expected: bool
+) -> None:
+    """Test that the transform runs when forced or when new files were loaded, and skips otherwise.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        params: DAG run params.
+        new_files: Count the watermark query returns; ``None`` when ClickHouse must not be queried.
+        expected: Whether the short-circuit lets the run continue.
+    """
+    module = load("fleet_dbt_transform")
+    commands: list[str] = []
+
+    class FakeClient:
+        """Stand-in ClickHouse client returning ``new_files`` for the watermark query."""
+
+        def __enter__(self) -> FakeClient:
+            """Return the fake client.
+
+            Returns:
+                This client.
+            """
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            """Do nothing on exit.
+
+            Args:
+                *exc: Exception details, ignored.
+            """
+
+        def command(self, statement: str) -> int:
+            """Record a statement and return the configured file count.
+
+            Args:
+                statement: SQL statement.
+
+            Returns:
+                ``new_files`` (or 0).
+            """
+            commands.append(statement)
+            return new_files or 0
+
+    monkeypatch.setattr(module, "get_clickhouse_client", FakeClient)
+    assert module.check_for_new_data.function(params=params) is expected
+    assert (commands == []) is (new_files is None)
+    if commands:
+        assert "dag_run_log" in commands[0] and "lakehouse_ingest_log" in commands[-1]
