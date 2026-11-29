@@ -112,7 +112,7 @@ jobs:
             (cd "infra/terraform/$d" && terraform init -backend=false -input=false && terraform validate)
             echo "::endgroup::"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lambda-bundle
           path: dist/lambda_bundle.zip
