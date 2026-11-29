@@ -83,7 +83,7 @@ jobs:
       group: tf-plan-${{ matrix.environment }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/terraform-init
         with:
           environment: ${{ matrix.environment }}
@@ -121,7 +121,7 @@ jobs:
       group: tf-apply-dev
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/terraform-init
         with:
           environment: dev
@@ -155,7 +155,7 @@ jobs:
       group: tf-apply-prod
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/terraform-init
         with:
           environment: prod
