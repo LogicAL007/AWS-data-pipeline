@@ -22,6 +22,7 @@ SELECT
     round(facts.speed_kph_sum / nullIf(facts.speed_observations, 0), 2)     AS avg_speed_kph,
     round(facts.delay_sec_sum / nullIf(facts.delay_observations, 0), 1)     AS avg_delay_sec,
     round(facts.p95_worst_delay_sec, 1)                                     AS p95_worst_delay_sec,
+    round(facts.p99_worst_delay_sec, 1)                                     AS p99_worst_delay_sec,
     round(100.0 * (1 - facts.late_events / facts.total_observations), 2)    AS on_time_pct_3m_sla,
     facts.severe_late_events                                                AS severe_delay_events,
     facts.critical_anomaly_events                                           AS critical_safety_events

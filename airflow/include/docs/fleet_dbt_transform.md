@@ -18,7 +18,7 @@ start -> wait_for_previous_run -> drop_stale_dbt_intermediate -> dbt -> log_run 
 | `drop_stale_dbt_intermediate` | Drops temporary tables and views an interrupted dbt run left behind (`__dbt_tmp`, `__dbt_backup`, `__dbt_new_data_*`). Model tables are never touched. |
 | `dbt` | Astronomer Cosmos task group: one task per seed (`<seed>_seed`) and model (`<model>_run`), then a single `dbt_test` task that runs every test after all models are built. |
 | `log_run` | Runs even if dbt failed. Saves one row for the whole DAG run to `dag_run_log` (state, start, end, duration, failed tasks), then fails if any task failed. |
-| `end` | Marks the end of the run. Only succeeds if `log_run` did. |
+| `end` | Marks the end of the run and updates the `clickhouse_dbt_marts` asset to trigger `fleet_dbt_docs`. Only succeeds if `log_run` did. |
 
 ## dbt models
 Kimball dimensional model: a star schema of conformed dimensions and facts, with the consumer

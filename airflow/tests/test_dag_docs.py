@@ -6,7 +6,7 @@ import pytest
 from airflow.models import DagBag
 from dag_docs import load_dag_docs
 
-DAG_IDS = ["fleet_lakehouse_ingest", "fleet_dbt_transform"]
+DAG_IDS = ["fleet_lakehouse_ingest", "fleet_dbt_transform", "fleet_dbt_docs"]
 
 
 @pytest.fixture(scope="module")

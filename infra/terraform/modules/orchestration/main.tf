@@ -96,6 +96,14 @@ resource "aws_security_group" "ops" {
     cidr_blocks = [var.vpc_cidr]
   }
 
+  ingress {
+    description = "dbt Docs site from inside the VPC"
+    from_port   = 8085
+    to_port     = 8085
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
   egress {
     description = "ClickHouse, SSM / S3 (bundle), image pulls"
     from_port   = 0

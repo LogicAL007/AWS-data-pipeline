@@ -12,12 +12,13 @@ import pytest
 from airflow.models import DagBag
 
 DAGS_DIR = "/opt/airflow/dags"
-EXPECTED = {"fleet_lakehouse_ingest", "fleet_dbt_transform"}
+EXPECTED = {"fleet_lakehouse_ingest", "fleet_dbt_transform", "fleet_dbt_docs"}
 SHAPE = {"wait_for_previous_run", "log_run"}
 # (first task, last task) of each DAG
 BOUNDARIES = {
     "fleet_lakehouse_ingest": ("start", "end"),
     "fleet_dbt_transform": ("start", "end"),
+    "fleet_dbt_docs": ("start", "end"),
 }
 
 
@@ -87,11 +88,21 @@ def test_dbt_dag_is_rendered_by_cosmos(dagbag: DagBag) -> None:
     assert dag.get_task("dbt.dbt_test").downstream_task_ids == {"log_run"}
     assert "drop_dbt_intermediate" not in dag.task_ids  # leftovers are dropped before dbt only
     assert "log_run" in dag.get_task("end").upstream_task_ids
+    outlet = dag.get_task("end").outlets[0]
+    assert (outlet.name, outlet.uri) == (os.environ["FLEET_DBT_MARTS_ASSET_NAME"], os.environ["FLEET_DBT_MARTS_ASSET_URI"])
     assert dag.get_task("drop_stale_dbt_intermediate").downstream_task_ids >= {"dbt.stg_telemetry_events_run"}
     assert os.environ["FLEET_RAW_EVENTS_ASSET_NAME"] in str(dag.timetable.asset_condition)
 
 
-@pytest.mark.parametrize("dag_file", ["fleet_lakehouse_ingest", "fleet_dbt_transform"])
+def test_dbt_docs_dag_shape(dagbag: DagBag) -> None:
+    dag = dagbag.get_dag("fleet_dbt_docs")
+    order = ["start", "wait_for_previous_run", "generate_dbt_docs", "log_run", "end"]
+    for up, down in pairwise(order):
+        assert down in dag.get_task(up).downstream_task_ids
+    assert os.environ["FLEET_DBT_MARTS_ASSET_NAME"] in str(dag.timetable.asset_condition)
+
+
+@pytest.mark.parametrize("dag_file", ["fleet_lakehouse_ingest", "fleet_dbt_transform", "fleet_dbt_docs"])
 def test_wait_for_previous_run_logic(dag_file: str) -> None:
     fn = load(dag_file).wait_for_previous_run.function
     ti = lambda prev: SimpleNamespace(get_previous_dagrun=lambda: prev)  # noqa: E731

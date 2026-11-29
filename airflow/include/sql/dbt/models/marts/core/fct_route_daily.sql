@@ -22,6 +22,7 @@ SELECT
     delay_sec_sum,
     delay_observations,
     p95_worst_delay_sec,
+    p99_worst_delay_sec,
     late_events,
     severe_late_events,
     critical_anomaly_events

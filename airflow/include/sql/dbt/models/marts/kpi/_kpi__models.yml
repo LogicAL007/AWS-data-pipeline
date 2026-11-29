@@ -51,6 +51,8 @@ models:
         data_type: Nullable(Float64)
       - name: p95_worst_delay_sec
         data_type: Nullable(Float64)
+      - name: p99_worst_delay_sec
+        data_type: Nullable(Float64)
       - name: on_time_pct_3m_sla
         data_type: Float64
         description: '% of observations no more than 3 minutes late (unknown delay counts as on time).'

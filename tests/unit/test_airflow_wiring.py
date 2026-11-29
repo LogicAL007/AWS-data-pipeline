@@ -10,7 +10,11 @@ AIRFLOW = REPO_ROOT / "airflow"
 
 
 def test_layout_dags_only_in_dags_folder() -> None:
-    assert sorted(p.name for p in (AIRFLOW / "dags").glob("*.py")) == ["fleet_dbt_transform.py", "fleet_lakehouse_ingest.py"]
+    assert sorted(p.name for p in (AIRFLOW / "dags").glob("*.py")) == [
+        "fleet_dbt_docs.py",
+        "fleet_dbt_transform.py",
+        "fleet_lakehouse_ingest.py",
+    ]
     assert (AIRFLOW / "include" / "sql" / "dbt" / "dbt_project.yml").exists()
     assert not (AIRFLOW / "include" / "fleet_airflow").exists()  # DAGs are self-contained
     assert not (REPO_ROOT / "dbt").exists()

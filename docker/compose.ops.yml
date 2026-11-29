@@ -60,6 +60,7 @@ x-airflow: &airflow
     - ../airflow/tests:/opt/airflow/tests:ro
     - airflow_logs:/opt/airflow/logs
     - airflow_auth:/opt/airflow/auth
+    - dbt_docs:/opt/airflow/dbt_docs
 
 services:
   airflow-postgres:
@@ -93,7 +94,7 @@ services:
       - bash
       - -c
       - |
-        airflow db migrate && python -c 'import json, os; json.dump({os.environ["AIRFLOW_ADMIN_USER"]: os.environ["AIRFLOW_ADMIN_PASSWORD"]}, open("/opt/airflow/auth/passwords.json", "w"))'
+        airflow db migrate && python -c 'import json, os; json.dump({os.environ["AIRFLOW_ADMIN_USER"]: os.environ["AIRFLOW_ADMIN_PASSWORD"]}, open("/opt/airflow/auth/passwords.json", "w"))' && mkdir -p /opt/airflow/dbt_docs && chown -R 50000:0 /opt/airflow/dbt_docs && (grep -qi dbt /opt/airflow/dbt_docs/index.html 2>/dev/null || printf '<html><body style="font-family:sans-serif;padding:2rem"><h2>dbt Docs generating...</h2><p>Waiting for the first <code>fleet_dbt_transform</code> run to publish the static dbt catalog.</p></body></html>' > /opt/airflow/dbt_docs/index.html)
     user: "0:0"
     depends_on:
       airflow-postgres:
@@ -168,8 +169,26 @@ services:
       timeout: 5s
       retries: 30
 
+  dbt-docs:
+    image: nginx:1.27-alpine
+    container_name: fleet-dbt-docs
+    restart: unless-stopped
+    ports:
+      - "${DBT_DOCS_PORT:?}:80"
+    volumes:
+      - dbt_docs:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
 volumes:
   airflow_postgres:
   airflow_logs:
   airflow_auth:
+  dbt_docs:
   grafana_data:

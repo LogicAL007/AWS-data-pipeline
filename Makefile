@@ -57,6 +57,7 @@ sim-burst: ## Offline simulator (duplicates, offline replays, corrupt sensors) i
 urls: .env ## Print the local stack URLs and logins
 	@$(LOAD_ENV) echo "Grafana    http://localhost:$$GRAFANA_PORT   ($$GRAFANA_ADMIN_USER / $$GRAFANA_ADMIN_PASSWORD)"; \
 	echo "Airflow    http://localhost:$$AIRFLOW_PORT   ($$AIRFLOW_ADMIN_USER / $$AIRFLOW_ADMIN_PASSWORD)"; \
+	echo "dbt Docs   http://localhost:$$DBT_DOCS_PORT"; \
 	echo "API        $$INGEST_API_URL/v1/health"; \
 	echo "ClickHouse http://localhost:$$CLICKHOUSE_PORT/play"
 
@@ -101,8 +102,8 @@ dbt-build: .env ## Build + test dbt Gold marts and check source freshness
 	$(LOAD_ENV) $(DBT) build $(DBT_ARGS)
 	$(LOAD_ENV) $(DBT) source freshness $(DBT_ARGS)
 
-dbt-docs: .env ## Generate dbt docs
-	$(LOAD_ENV) $(DBT) docs generate $(DBT_ARGS)
+dbt-docs: .env ## Generate self-contained static dbt docs site
+	$(LOAD_ENV) $(DBT) docs generate --static $(DBT_ARGS)
 
 # ---------------------------------------------------------------- Lambda & Terraform
 lambda-bundle: ## Build dist/lambda_bundle.zip (arm64, python3.12)

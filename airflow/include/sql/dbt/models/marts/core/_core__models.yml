@@ -270,6 +270,9 @@ models:
       - name: p95_worst_delay_sec
         data_type: Nullable(Float64)
         description: 5th percentile of `delay_sec` (negative = late), i.e. the p95 worst lateness.
+      - name: p99_worst_delay_sec
+        data_type: Nullable(Float64)
+        description: 1st percentile of `delay_sec` (negative = late), i.e. the p99 worst lateness.
       - name: late_events
         data_type: UInt64
       - name: severe_late_events

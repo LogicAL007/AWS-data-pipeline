@@ -63,18 +63,28 @@ twins=$("${AWS_LOCAL[@]}" dynamodb scan --table-name "$TABLE" --select COUNT --q
 silver=$("${AWS_LOCAL[@]}" s3 ls "s3://$BUCKET/silver/telemetry/" --recursive | wc -l | tr -d ' ')
 mv_rows=$(ch "SELECT countMerge(event_count) FROM ${DB}.agg_fleet_1m")
 grafana_ch=$(curl -fsS "$GRAFANA/api/datasources/uid/clickhouse/health" | grep -c '"status":"OK"' || true)
+dbt_docs_ok=0
+for _ in $(seq 1 30); do
+  if curl -fsS "http://localhost:${DBT_DOCS_PORT:?}/" -o /tmp/dbt_docs_smoke.html && grep -qi "dbt" /tmp/dbt_docs_smoke.html; then
+    dbt_docs_ok=1
+    rm -f /tmp/dbt_docs_smoke.html
+    break
+  fi
+  sleep 3
+done
 dashboard=0
-for uid in fleet-command-center fleet-kpis fleet-okrs; do
+for uid in fleet-platform-sre fleet-command-center fleet-kpis fleet-okrs; do
   if curl -fsS "$GRAFANA/api/dashboards/uid/$uid" | grep -q "\"uid\":\"$uid\""; then dashboard=$((dashboard + 1)); fi
 done
 
 echo "ClickHouse rows: $before -> $after | MV events: $mv_rows | route KPI observations: $sla_before -> $sla_after | DynamoDB items: $twins | Silver files: $silver"
-echo "Grafana ClickHouse datasource ok: $grafana_ch | dashboards provisioned: $dashboard/3"
+echo "Grafana ClickHouse datasource ok: $grafana_ch | dashboards provisioned: $dashboard/4 | dbt Docs ok: $dbt_docs_ok"
 [ "$after" -gt "$before" ] || { echo "FAIL: no new rows reached ClickHouse"; exit 1; }
 [ "$twins" -gt 0 ] || { echo "FAIL: no device twins in DynamoDB"; exit 1; }
 [ "$silver" -gt 0 ] || { echo "FAIL: no Silver Parquet in S3"; exit 1; }
 [ "$mv_rows" -gt 0 ] || { echo "FAIL: materialized view empty"; exit 1; }
 [ "$sla_after" -gt "$sla_before" ] || { echo "FAIL: Airflow/dbt did not rebuild the marts"; exit 1; }
 [ "$grafana_ch" = "1" ] || { echo "FAIL: Grafana ClickHouse datasource unhealthy"; exit 1; }
-[ "$dashboard" -eq 3 ] || { echo "FAIL: Grafana dashboards not provisioned ($dashboard/3)"; exit 1; }
+[ "$dashboard" -eq 4 ] || { echo "FAIL: Grafana dashboards not provisioned ($dashboard/4)"; exit 1; }
+[ "$dbt_docs_ok" -ge 1 ] || { echo "FAIL: dbt Docs site not reachable"; exit 1; }
 echo "E2E smoke test passed"

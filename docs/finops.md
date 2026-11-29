@@ -14,10 +14,10 @@ Assumptions: average compressed telemetry event ~350 bytes raw JSON (~90 bytes P
 | **AWS Lambda** (ARM64 Graviton2, batched 100/invoke) | \$0.20 | \$4.50 | \$45.00 |
 | **DynamoDB** (Single-Table On-Demand, ~200 vehicles → 5,000) | \$1.50 | \$28.00 | \$190.00 |
 | **S3 Lakehouse** (Bronze GZIP + Silver Parquet + ClickHouse Cold) | \$0.50 | \$12.00 | \$95.00 |
-| **Self-Hosted ClickHouse on AWS EC2** (Graviton3 `m7g` + GP3 EBS) | \$58.00 (`m7g.large`) | \$118.00 (`m7g.xlarge` + 250GB GP3) | \$265.00 (`m7g.2xlarge` + 500GB GP3) |
+| **Self-Hosted ClickHouse on AWS EC2** (Graviton3 `m7g` + GP3 EBS) | \$0.00 *(shared host, `fleet_analytics_dev` schema)* | \$118.00 (`m7g.xlarge` + 250GB GP3) | \$265.00 (`m7g.2xlarge` + 500GB GP3) |
 | **Ops host: Airflow 3 + Grafana** (Graviton `t4g` + 50 GB GP3) | \$53.00 (`t4g.large`) | \$53.00 (`t4g.large`) | \$102.00 (`t4g.xlarge`) |
 | **Networking (NAT + Free S3/DDB Gateway Endpoints)** | \$34.00 | \$38.00 | \$45.00 |
-| **Estimated Monthly Total** | **~\$177 / mo** | **~\$315 / mo** | **~\$1,073 / mo** |
+| **Estimated Monthly Total** | **~\$119 / mo** | **~\$315 / mo** | **~\$1,073 / mo** |
 
 *\*Breakeven Note*: Kinesis **On-Demand** is ideal below ~3 MB/s sustained traffic to avoid shard management; above ~40M events/day sustained steady load, switching `stream_mode` to **Provisioned** cuts Kinesis spend by ~40%.
 
@@ -35,4 +35,5 @@ Assumptions: average compressed telemetry event ~350 bytes raw JSON (~90 bytes P
 3. **S3 Lifecycle Tiering**: Immutable Bronze GZIP files transition to `GLACIER_IR` after 90 days (cutting cold storage costs by ~80% while remaining instantly readable for emergency backfills).
 4. **Managed Firehose for Bronze landing**: no Lambda runs per Kinesis micro-batch just to write files. The curator Lambda runs once per Firehose object (up to 64 MB / 60 s buffers), so it costs almost nothing.
 5. **Pull-based ClickHouse ingestion**: ClickHouse reads Silver Parquet straight from S3 through the free S3 Gateway Endpoint. There are no loader instances, no VPC-attached Lambdas, and no NAT data charges.
-6. **Self-hosted orchestration (ADR-007)**: Airflow + Grafana share one Graviton host (~\$53/mo) instead of Amazon MWAA plus Amazon Managed Grafana.
+6. **Self-hosted orchestration**: Airflow + Grafana share one Graviton host (~\$53/mo) instead of Amazon MWAA plus Amazon Managed Grafana.
+7. **Schema-per-environment ClickHouse isolation**: `dev` uses `fleet_analytics_dev` on the shared ClickHouse EC2 instance (`create_clickhouse_instance = false`) instead of running a redundant dev EC2 + EBS volume (saving ~\$58/mo).

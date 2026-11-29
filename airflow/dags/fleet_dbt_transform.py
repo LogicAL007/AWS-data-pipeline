@@ -21,6 +21,10 @@ CLICKHOUSE_RAW_EVENTS = Asset(
     name=os.environ["FLEET_RAW_EVENTS_ASSET_NAME"],
     uri=os.environ["FLEET_RAW_EVENTS_ASSET_URI"],
 )
+CLICKHOUSE_DBT_MARTS = Asset(
+    name=os.environ["FLEET_DBT_MARTS_ASSET_NAME"],
+    uri=os.environ["FLEET_DBT_MARTS_ASSET_URI"],
+)
 
 DOCS = load_dag_docs("fleet_dbt_transform")  # include/docs/fleet_dbt_transform.md
 
@@ -73,6 +77,6 @@ with DAG(
     )
 
     start = EmptyOperator(task_id="start")
-    end = EmptyOperator(task_id="end")
+    end = EmptyOperator(task_id="end", outlets=[CLICKHOUSE_DBT_MARTS])
 
     start >> wait_for_previous_run() >> drop_stale_dbt_intermediate() >> dbt >> log_run() >> end
