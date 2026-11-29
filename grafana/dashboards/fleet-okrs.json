@@ -41,8 +41,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "clickhouse"
         },
-        "query": "SELECT DISTINCT concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) AS period FROM fleet_analytics.okr_key_results ORDER BY period DESC",
-        "definition": "SELECT DISTINCT concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) AS period FROM fleet_analytics.okr_key_results ORDER BY period DESC",
+        "query": "SELECT DISTINCT concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) AS period FROM okr_key_results ORDER BY period DESC",
+        "definition": "SELECT DISTINCT concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) AS period FROM okr_key_results ORDER BY period DESC",
         "multi": false,
         "includeAll": false,
         "refresh": 2,
@@ -56,8 +56,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "clickhouse"
         },
-        "query": "SELECT key_result_id FROM fleet_analytics.okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
-        "definition": "SELECT key_result_id FROM fleet_analytics.okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
+        "query": "SELECT key_result_id FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
+        "definition": "SELECT key_result_id FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
         "multi": false,
         "includeAll": false,
         "refresh": 2,
@@ -89,7 +89,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT objective, avg_attainment_pct FROM fleet_analytics.okr_objective_progress WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY objective_id",
+          "rawSql": "SELECT objective, avg_attainment_pct FROM okr_objective_progress WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY objective_id",
           "format": 1,
           "queryType": "table"
         }
@@ -159,7 +159,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT countIf(status = 'ON_TRACK') AS on_track, countIf(status = 'AT_RISK') AS at_risk, countIf(status = 'OFF_TRACK') AS off_track, countIf(status = 'NO_DATA') AS no_data FROM fleet_analytics.okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}'",
+          "rawSql": "SELECT countIf(status = 'ON_TRACK') AS on_track, countIf(status = 'AT_RISK') AS at_risk, countIf(status = 'OFF_TRACK') AS off_track, countIf(status = 'NO_DATA') AS no_data FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}'",
           "format": 1,
           "queryType": "table"
         }
@@ -282,7 +282,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT key_result_id, objective, key_result, metric, direction, target_value AS target, actual_value AS actual, attainment_pct, status, days_measured, measured_through FROM fleet_analytics.okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
+          "rawSql": "SELECT key_result_id, objective, key_result, metric, direction, target_value AS target, actual_value AS actual, attainment_pct, status, days_measured, measured_through FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
           "format": 1,
           "queryType": "table"
         }
@@ -424,7 +424,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(kpi.event_date) AS time, multiIf(kr.metric = 'on_time_pct', kpi.on_time_pct, kr.metric = 'severe_late_pct', kpi.severe_late_pct, kr.metric = 'harsh_braking_per_1k_events', kpi.harsh_braking_per_1k_events, kr.metric = 'critical_anomalies_per_1k_events', kpi.critical_anomalies_per_1k_events, kr.metric = 'gps_degraded_pct', kpi.gps_degraded_pct, kr.metric = 'offline_replay_pct', kpi.offline_replay_pct, kr.metric = 'avg_ingestion_lag_sec', kpi.avg_ingestion_lag_sec, kr.metric = 'active_vehicles', toFloat64(kpi.active_vehicles), NULL) AS actual, kr.target_value AS target FROM fleet_analytics.kpi_fleet_daily AS kpi CROSS JOIN (SELECT metric, target_value, period_start, period_end FROM fleet_analytics.okr_key_results WHERE key_result_id = '${kr}' AND concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}') AS kr WHERE kpi.event_date BETWEEN kr.period_start AND kr.period_end ORDER BY time",
+          "rawSql": "SELECT toDateTime(kpi.event_date) AS time, multiIf(kr.metric = 'on_time_pct', kpi.on_time_pct, kr.metric = 'severe_late_pct', kpi.severe_late_pct, kr.metric = 'harsh_braking_per_1k_events', kpi.harsh_braking_per_1k_events, kr.metric = 'critical_anomalies_per_1k_events', kpi.critical_anomalies_per_1k_events, kr.metric = 'gps_degraded_pct', kpi.gps_degraded_pct, kr.metric = 'offline_replay_pct', kpi.offline_replay_pct, kr.metric = 'avg_ingestion_lag_sec', kpi.avg_ingestion_lag_sec, kr.metric = 'active_vehicles', toFloat64(kpi.active_vehicles), NULL) AS actual, kr.target_value AS target FROM kpi_fleet_daily AS kpi CROSS JOIN (SELECT metric, target_value, period_start, period_end FROM okr_key_results WHERE key_result_id = '${kr}' AND concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}') AS kr WHERE kpi.event_date BETWEEN kr.period_start AND kr.period_end ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -512,7 +512,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT objective, key_results AS krs, on_track, at_risk, off_track, avg_attainment_pct AS attainment, status FROM fleet_analytics.okr_objective_progress WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY objective_id",
+          "rawSql": "SELECT objective, key_results AS krs, on_track, at_risk, off_track, avg_attainment_pct AS attainment, status FROM okr_objective_progress WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY objective_id",
           "format": 1,
           "queryType": "table"
         }

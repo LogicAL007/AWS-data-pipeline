@@ -12,13 +12,14 @@ def test_read_sql_strips_comments_substitutes_placeholders_and_splits(
     sql_file = tmp_path / "example.sql"
     sql_file.write_text(
         "-- leading comment\n"
-        "DROP TABLE IF EXISTS {{TABLE}};\n\n"
+        "DROP TABLE IF EXISTS {{CLICKHOUSE_DATABASE}}.{{TABLE}};\n\n"
         "  -- indented comment\n"
         "SELECT '{{VAL}}'\n"
         "FROM system.one;\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("FLEET_SQL_DIR", str(tmp_path))
+    monkeypatch.setenv("CLICKHOUSE_DATABASE", "fleet_analytics_dev")
 
     stmts = read_sql("example.sql", TABLE="t1", VAL="ok")
-    assert stmts == ["DROP TABLE IF EXISTS t1", "SELECT 'ok'\nFROM system.one"]
+    assert stmts == ["DROP TABLE IF EXISTS fleet_analytics_dev.t1", "SELECT 'ok'\nFROM system.one"]

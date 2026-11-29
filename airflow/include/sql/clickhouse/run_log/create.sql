@@ -1,6 +1,6 @@
 -- One row per DAG run, written by each DAG's log_run task. Created on first use.
 -- ReplacingMergeTree(logged_at) keeps the latest row per run, so a retried log_run overwrites.
-CREATE TABLE IF NOT EXISTS fleet_analytics.dag_run_log
+CREATE TABLE IF NOT EXISTS {{CLICKHOUSE_DATABASE}}.dag_run_log
 (
     dag_id LowCardinality(String),
     run_id String,

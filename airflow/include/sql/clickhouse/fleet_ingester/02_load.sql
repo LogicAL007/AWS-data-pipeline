@@ -1,4 +1,4 @@
-INSERT INTO fleet_analytics.raw_telemetry_events
+INSERT INTO {{CLICKHOUSE_DATABASE}}.raw_telemetry_events
 SELECT
     event_id,
     schema_version,
@@ -39,15 +39,15 @@ FROM
      is_offline_replay Bool, anomaly_codes Array(String), has_critical_anomaly Bool'
     )
 WHERE _path IN (
-    SELECT path FROM fleet_analytics.{{STAGE_TABLE}}
+    SELECT path FROM {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}
     WHERE layer = 'silver'
 )
 AND _path NOT IN (
-    SELECT path FROM fleet_analytics.lakehouse_ingest_log
+    SELECT path FROM {{CLICKHOUSE_DATABASE}}.lakehouse_ingest_log
     WHERE layer = 'silver'
 );
 
-INSERT INTO fleet_analytics.quarantined_telemetry_events
+INSERT INTO {{CLICKHOUSE_DATABASE}}.quarantined_telemetry_events
 SELECT
     event_id,
     vehicle_id,
@@ -63,21 +63,21 @@ FROM
      ingested_ts DateTime64(3, \'UTC\'), quarantine_reasons Array(String), raw_payload String'
     )
 WHERE _path IN (
-    SELECT path FROM fleet_analytics.{{STAGE_TABLE}}
+    SELECT path FROM {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}
     WHERE layer = 'quarantine'
 )
 AND _path NOT IN (
-    SELECT path FROM fleet_analytics.lakehouse_ingest_log
+    SELECT path FROM {{CLICKHOUSE_DATABASE}}.lakehouse_ingest_log
     WHERE layer = 'quarantine'
 );
 
-INSERT INTO fleet_analytics.lakehouse_ingest_log (layer, path, run_id)
+INSERT INTO {{CLICKHOUSE_DATABASE}}.lakehouse_ingest_log (layer, path, run_id)
 SELECT
     layer,
     path,
     '{{RUN_ID}}'
-FROM fleet_analytics.{{STAGE_TABLE}}
+FROM {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}
 WHERE (layer, path) NOT IN (SELECT
     layer,
     path
-FROM fleet_analytics.lakehouse_ingest_log);
+FROM {{CLICKHOUSE_DATABASE}}.lakehouse_ingest_log);

@@ -100,7 +100,7 @@ Operational endpoints served by [ingest_api.py](src/fleet_telemetry/lambdas/inge
 - `GET /v1/health`
 
 ### 3. Self-Hosted ClickHouse on AWS + S3 Lakehouse Tiering
-ClickHouse runs on **AWS Graviton3 EC2** (`m7g.large` in dev, `m7g.2xlarge` in prod) inside a **private VPC subnet** with no public IP and port 22 closed (operators connect via AWS SSM Session Manager):
+ClickHouse runs on **a single shared AWS Graviton3 EC2 instance** (`m7g.2xlarge` in `prod`) inside a **private VPC subnet** with no public IP and port 22 closed (operators connect via AWS SSM Session Manager). Rather than paying for a second idle ClickHouse EC2 host in `dev`, environments are isolated at the **ClickHouse database/schema level** (`fleet_analytics_dev` for dev/local, `fleet_analytics` for prod, configured via `CLICKHOUSE_DATABASE`):
 - **Hot/Cold Tiered Storage ([storage_s3.xml](clickhouse/config.d/storage_s3.xml), [02_tiered_storage.sql](clickhouse/aws/02_tiered_storage.sql)):** Recent partitions (last 14 days) stay on dedicated GP3 EBS (`4,000 IOPS`, `250 MB/s`) for sub-100 ms queries; older partitions move automatically via TTL to S3 cold storage using the EC2 IAM Instance Profile (`use_environment_credentials=1`, zero static AWS keys) over an **S3 Gateway VPC Endpoint** (`$0.00/GB` NAT egress).
 - **Pull-Based S3 Ingestion:** Instead of pushing rows through Python, Airflow instructs ClickHouse to pull new Parquet files directly from S3 via `s3()`, snapshotting pending files into a per-run staging table (`01_stage.sql`) and committing loaded paths to `lakehouse_ingest_log` (`02_load.sql`) for per-file exactly-once semantics.
 - **Real-Time Materialized Views:** `mv_fleet_1m` (`AggregatingMergeTree`) pre-aggregates 1-minute active vehicles, speeds, p95 delays, and critical anomaly counts on insert; `mv_vehicle_health_hourly` tracks per-vehicle odometer deltas and safety event counts.
@@ -130,7 +130,7 @@ Two self-healing Airflow 3 DAGs orchestrate the analytical batch layer (the stre
 
 | DAG | Trigger | Task Flow |
 | :--- | :--- | :--- |
-| **`fleet_lakehouse_ingest`** ([code](airflow/dags/fleet_lakehouse_ingest.py), [doc](airflow/include/docs/fleet_lakehouse_ingest.md)) | Cron (`FLEET_INGEST_SCHEDULE`: 1 min local, 5 min AWS) | `start` → `wait_for_previous_run` (reschedule sensor) → `drop_stale_staging_tables` → `stage_new_files` (skips cleanly if no new files) → `load_staged_files` (emits `clickhouse_raw_telemetry_events` asset) → `log_run` (`ALL_DONE`) → `end` |
+| **`fleet_lakehouse_ingest`** ([code](airflow/dags/fleet_lakehouse_ingest.py), [doc](airflow/include/docs/fleet_lakehouse_ingest.md)) | Cron (`FLEET_INGEST_SCHEDULE`: 5 min local, 15 min AWS) | `start` → `wait_for_previous_run` (reschedule sensor) → `drop_stale_staging_tables` → `stage_new_files` (skips cleanly if no new files) → `load_staged_files` (emits `clickhouse_raw_telemetry_events` asset) → `log_run` (`ALL_DONE`) → `end` |
 | **`fleet_dbt_transform`** ([code](airflow/dags/fleet_dbt_transform.py), [doc](airflow/include/docs/fleet_dbt_transform.md)) | Asset (`clickhouse_raw_telemetry_events`) | `start` → `wait_for_previous_run` → `drop_stale_dbt_intermediate` → `dbt` (Cosmos `DbtTaskGroup`: 1 task per seed/model + `dbt_test`) → `log_run` (`ALL_DONE`) → `end` |
 
 - **Shared Plugins (`airflow/plugins/`):** [sql_loader.py](airflow/plugins/sql_loader.py) (`read_sql`), [dag_tasks.py](airflow/plugins/dag_tasks.py) (`wait_for_previous_run`, `log_run`), [clickhouse_client.py](airflow/plugins/clickhouse_client.py) (logs every executed query with automatic S3 credential `[REDACTED]` masking), [airflow_api_client.py](airflow/plugins/airflow_api_client.py) (Airflow v2 REST API JWT client for `dag_run_log` timings), [run_log.py](airflow/plugins/run_log.py), and [dag_docs.py](airflow/plugins/dag_docs.py).
@@ -196,7 +196,7 @@ Local endpoints (credentials in `.env`; print anytime with `make urls`):
 
 ## Multi-Environment Terraform & Keyless OIDC CI/CD
 
-`infra/terraform/environments/{dev,prod}` are thin roots delegating to a single composition module (`modules/platform`) so `dev` and `prod` share identical topology and differ only in `terraform.tfvars` sizing (CIDR, AZ count, Kinesis retention, ClickHouse instance type, EBS volume size, log retention).
+`infra/terraform/environments/{dev,prod}` are thin roots delegating to a single composition module (`modules/platform`). `prod` provisions the shared ClickHouse EC2 instance and bootstraps both `fleet_analytics` and `fleet_analytics_dev`; `dev` sets `create_clickhouse_instance = false` and targets the `fleet_analytics_dev` schema on the shared host (eliminating a redundant ClickHouse EC2 + EBS volume in dev).
 
 ### One-Time AWS Bootstrap
 ```bash

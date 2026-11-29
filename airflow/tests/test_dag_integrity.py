@@ -116,7 +116,8 @@ def test_ingest_sql_is_read_from_files_and_rendered() -> None:
     assert "{{" not in rendered and values["STAGE_TABLE"] in rendered
     assert len(m.read_sql("run_log/create.sql")) == 1
     inserts = m.read_sql("run_log/insert.sql")
-    assert len(inserts) == 1 and "fleet_analytics.dag_run_log" in inserts[0]
+    db = os.environ["CLICKHOUSE_DATABASE"]
+    assert len(inserts) == 1 and f"{db}.dag_run_log" in inserts[0]
 
 
 @pytest.mark.parametrize("dag_id", sorted(EXPECTED))

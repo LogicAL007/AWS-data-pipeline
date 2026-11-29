@@ -100,8 +100,10 @@ SQL
 systemctl enable clickhouse-server
 systemctl restart clickhouse-server
 for _ in $(seq 1 90); do clickhouse-client -q "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
-clickhouse-client --multiquery < /opt/fleet/sql/01_schema.sql
-clickhouse-client --multiquery < /opt/fleet/sql/02_tiered_storage.sql
+for db in ${join(" ", clickhouse_databases)}; do
+  sed "s|{{CLICKHOUSE_DATABASE}}|$db|g" /opt/fleet/sql/01_schema.sql | clickhouse-client --multiquery
+  sed "s|{{CLICKHOUSE_DATABASE}}|$db|g" /opt/fleet/sql/02_tiered_storage.sql | clickhouse-client --multiquery
+done
 
 # ---- 5. Manual S3 Silver -> ClickHouse ingestion helper ----
 # Scheduling is owned by Airflow (fleet_lakehouse_ingest DAG on the ops host), which runs the same
@@ -109,13 +111,15 @@ clickhouse-client --multiquery < /opt/fleet/sql/02_tiered_storage.sql
 cat > /opt/fleet/silver_ingest.sh <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
+CLICKHOUSE_DATABASE="$${CLICKHOUSE_DATABASE:-${primary_database}}"
 BASE_URL="https://${lakehouse_bucket}.s3.${aws_region}.amazonaws.com"
 NOW="$(date -u +%s)"
 DT_GLOB="{$(date -u -d "@$((NOW - 86400))" +%F),$(date -u -d "@$NOW" +%F)}"
 RUN_ID="$(tr -d '-' < /proc/sys/kernel/random/uuid)"
 STAGE_TABLE="lakehouse_ingest_stage_manual_$RUN_ID"
 render() {
-  sed -e "s|{{STAGE_TABLE}}|$STAGE_TABLE|g" \
+  sed -e "s|{{CLICKHOUSE_DATABASE}}|$CLICKHOUSE_DATABASE|g" \
+      -e "s|{{STAGE_TABLE}}|$STAGE_TABLE|g" \
       -e "s|{{SILVER_URL}}|$BASE_URL/silver/telemetry|g" \
       -e "s|{{QUARANTINE_URL}}|$BASE_URL/quarantine/telemetry|g" \
       -e "s|{{S3_AUTH}}||g" \
@@ -123,7 +127,7 @@ render() {
       -e "s|{{RUN_ID}}|manual-$RUN_ID|g" "$1"
 }
 # stage -> load -> always drop the staging table
-trap 'clickhouse-client -q "DROP TABLE IF EXISTS fleet_analytics.$STAGE_TABLE"' EXIT
+trap 'clickhouse-client -q "DROP TABLE IF EXISTS $CLICKHOUSE_DATABASE.$STAGE_TABLE"' EXIT
 render /opt/fleet/sql/ingest_01_stage.sql | clickhouse-client --multiquery
 render /opt/fleet/sql/ingest_02_load.sql | clickhouse-client --multiquery
 SH

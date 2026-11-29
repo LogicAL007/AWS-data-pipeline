@@ -48,8 +48,8 @@ the curator DLQ with the original S3 event.
 
 ## 4. ClickHouse not receiving new Silver files (Grafana *Load lag* red, dbt source freshness failing)
 
-Airflow's `fleet_lakehouse_ingest` DAG loads new Parquet files from S3 (every 5 minutes in AWS,
-every minute locally; SQL in `airflow/include/sql/clickhouse/fleet_ingester/01_stage.sql` + `fleet_ingester/02_load.sql`). Each file is recorded in
+Airflow's `fleet_lakehouse_ingest` DAG loads new Parquet files from S3 (every 15 minutes in AWS,
+every 5 minutes locally; SQL in `airflow/include/sql/clickhouse/fleet_ingester/01_stage.sql` + `fleet_ingester/02_load.sql`). Each file is recorded in
 `fleet_analytics.lakehouse_ingest_log` and loaded once. Runs with nothing new show as *skipped*.
 
 1. Open Airflow (section 6). If `stage_new_files` or `load_staged_files` is **failed**, read its log: ClickHouse

@@ -2,5 +2,5 @@
 SELECT
     layer,
     count() AS files
-FROM fleet_analytics.{{STAGE_TABLE}}
+FROM {{CLICKHOUSE_DATABASE}}.{{STAGE_TABLE}}
 GROUP BY layer;

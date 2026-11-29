@@ -40,8 +40,21 @@ variable "ebs_volume_size_gb" {
   default = 100
 }
 
+variable "clickhouse_databases" {
+  type        = list(string)
+  default     = ["fleet_analytics"]
+  description = "ClickHouse databases (schemas) bootstrapped on this shared instance (first is primary)."
+}
+
+variable "additional_allowed_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "Extra private VPC CIDRs allowed to reach ClickHouse (e.g. dev VPC using fleet_analytics_dev)."
+}
+
 locals {
-  repo_root = "${path.module}/../../../.."
+  repo_root     = "${path.module}/../../../.."
+  allowed_cidrs = concat([var.vpc_cidr], var.additional_allowed_cidrs)
 }
 
 # Admin password for Airflow / dbt / Grafana. Only its SHA-256 reaches the instance; the
@@ -75,27 +88,27 @@ resource "aws_security_group" "clickhouse" {
   vpc_id      = var.vpc_id
 
   ingress {
-    description = "ClickHouse HTTP (8123) from internal VPC only"
+    description = "ClickHouse HTTP (8123) from internal VPCs only"
     from_port   = 8123
     to_port     = 8123
     protocol    = "tcp"
-    cidr_blocks = [var.vpc_cidr]
+    cidr_blocks = local.allowed_cidrs
   }
 
   ingress {
-    description = "ClickHouse Native TCP (9000) from internal VPC only"
+    description = "ClickHouse Native TCP (9000) from internal VPCs only"
     from_port   = 9000
     to_port     = 9000
     protocol    = "tcp"
-    cidr_blocks = [var.vpc_cidr]
+    cidr_blocks = local.allowed_cidrs
   }
 
   ingress {
-    description = "ClickHouse Prometheus Metrics (9363) from internal VPC"
+    description = "ClickHouse Prometheus Metrics (9363) from internal VPCs"
     from_port   = 9363
     to_port     = 9363
     protocol    = "tcp"
-    cidr_blocks = [var.vpc_cidr]
+    cidr_blocks = local.allowed_cidrs
   }
 
   egress {
@@ -200,6 +213,8 @@ resource "aws_instance" "clickhouse" {
   user_data_base64 = base64gzip(templatefile("${path.module}/userdata.sh.tftpl", {
     lakehouse_bucket      = var.lakehouse_bucket_name
     aws_region            = var.aws_region
+    clickhouse_databases  = var.clickhouse_databases
+    primary_database      = var.clickhouse_databases[0]
     admin_password_sha256 = sha256(random_password.clickhouse_admin.result)
     schema_sql            = file("${local.repo_root}/clickhouse/init/01_schema.sql")
     tiered_storage_sql    = file("${local.repo_root}/clickhouse/aws/02_tiered_storage.sql")

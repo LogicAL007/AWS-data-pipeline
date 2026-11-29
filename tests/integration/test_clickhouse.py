@@ -36,30 +36,32 @@ def ch() -> Iterator[Any]:
         if clickhouse_required():
             raise
         pytest.skip(f"ClickHouse not reachable: {exc}")
-    apply_schema_dir(client)
+    apply_schema_dir(client, database=settings.clickhouse_database)
     yield client
 
 
-def _truncate(ch: Any) -> None:
+def _truncate(ch: Any, db: str) -> None:
     for table in [
         "raw_telemetry_events", "quarantined_telemetry_events", "agg_fleet_1m",
         "agg_vehicle_health_hourly", "lakehouse_ingest_log", "pipeline_run_log",
     ]:
-        ch.command(f"TRUNCATE TABLE IF EXISTS fleet_analytics.{table}")
+        ch.command(f"TRUNCATE TABLE IF EXISTS {db}.{table}")
 
 
 def test_push_loader_populates_tables_and_materialized_views(ch: Any) -> None:
-    _truncate(ch)
+    settings = Settings()
+    db = settings.clickhouse_database
+    _truncate(ch, db)
     events = list(stream_fixture_file(FIXTURE_PATH, refresh_timestamps=True))
-    loader = ClickHouseAnalyticalLoader.from_settings(Settings())
+    loader = ClickHouseAnalyticalLoader.from_settings(settings)
     assert loader.insert_events(events) == 4
 
-    assert ch.command("SELECT count() FROM fleet_analytics.raw_telemetry_events FINAL") == 4
-    assert ch.command("SELECT count() FROM fleet_analytics.quarantined_telemetry_events") == 1
-    assert ch.command("SELECT countMerge(event_count) FROM fleet_analytics.agg_fleet_1m") == 4
-    assert ch.command("SELECT sum(total_events) FROM fleet_analytics.agg_vehicle_health_hourly") == 4
+    assert ch.command(f"SELECT count() FROM {db}.raw_telemetry_events FINAL") == 4
+    assert ch.command(f"SELECT count() FROM {db}.quarantined_telemetry_events") == 1
+    assert ch.command(f"SELECT countMerge(event_count) FROM {db}.agg_fleet_1m") == 4
+    assert ch.command(f"SELECT sum(total_events) FROM {db}.agg_vehicle_health_hourly") == 4
 
     # Re-loading the same events is collapsed by ReplacingMergeTree
     loader.insert_events(events)
-    assert ch.command("SELECT count() FROM fleet_analytics.raw_telemetry_events FINAL") == 4
+    assert ch.command(f"SELECT count() FROM {db}.raw_telemetry_events FINAL") == 4
 

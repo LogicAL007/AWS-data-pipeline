@@ -15,15 +15,19 @@ output "dynamodb_table_name" {
 }
 
 output "clickhouse_instance_id" {
-  value = module.clickhouse.instance_id
+  value = var.create_clickhouse_instance ? module.clickhouse[0].instance_id : null
 }
 
 output "clickhouse_private_ip" {
-  value = module.clickhouse.private_ip
+  value = local.clickhouse_host
+}
+
+output "clickhouse_database" {
+  value = var.clickhouse_database
 }
 
 output "clickhouse_admin_password_ssm_parameter" {
-  value = module.clickhouse.admin_password_ssm_parameter
+  value = local.clickhouse_password_ssm
 }
 
 output "ops_instance_id" {

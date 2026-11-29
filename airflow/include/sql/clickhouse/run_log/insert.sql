@@ -1,5 +1,5 @@
 -- The run's row, built by plugins/run_log.py (client-side %(name)s binding).
-INSERT INTO fleet_analytics.dag_run_log (
+INSERT INTO {{CLICKHOUSE_DATABASE}}.dag_run_log (
     dag_id, run_id, run_type, state, start_date, end_date, duration_sec, failed_tasks
 )
 VALUES (

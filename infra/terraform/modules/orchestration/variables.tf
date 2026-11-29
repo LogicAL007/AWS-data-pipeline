@@ -58,13 +58,18 @@ variable "clickhouse_private_ip" {
   type = string
 }
 
+variable "clickhouse_database" {
+  type        = string
+  description = "Target ClickHouse database/schema (e.g. fleet_analytics_dev in dev, fleet_analytics in prod)"
+}
+
 variable "clickhouse_password_ssm_parameter" {
   type = string
 }
 
 variable "fleet_ingest_schedule" {
   type    = string
-  default = "*/5 * * * *"
+  default = "*/15 * * * *"
 }
 
 variable "log_level" {

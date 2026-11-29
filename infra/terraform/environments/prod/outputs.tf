@@ -22,6 +22,10 @@ output "clickhouse_private_ip" {
   value = module.platform.clickhouse_private_ip
 }
 
+output "clickhouse_database" {
+  value = module.platform.clickhouse_database
+}
+
 output "ops_instance_id" {
   value = module.platform.ops_instance_id
 }

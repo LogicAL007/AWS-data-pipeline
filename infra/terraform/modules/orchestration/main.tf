@@ -140,7 +140,7 @@ resource "aws_iam_role_policy" "ops" {
         Action = ["ssm:GetParameter", "ssm:GetParameters"]
         Resource = concat(
           [for p in aws_ssm_parameter.secrets : p.arn],
-          ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.clickhouse_password_ssm_parameter}"]
+          var.clickhouse_password_ssm_parameter != "" ? ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.clickhouse_password_ssm_parameter}"] : []
         )
       },
       {
@@ -182,15 +182,16 @@ resource "aws_instance" "ops" {
   # A new bundle (code / DAGs / dashboards) replaces the host: immutable deploys. Airflow run
   # history lives on this host; DAGs, dashboards and config are all code and re-provision.
   user_data_base64 = base64gzip(templatefile("${path.module}/userdata.sh.tftpl", {
-    aws_region        = var.aws_region
-    bundle_s3_uri     = "s3://${aws_s3_object.ops_bundle.bucket}/${aws_s3_object.ops_bundle.key}"
-    ssm_prefix        = local.ssm_prefix
-    clickhouse_pw_ssm = var.clickhouse_password_ssm_parameter
-    environment       = var.environment
-    log_level         = var.log_level
-    lakehouse_bucket  = var.lakehouse_bucket_name
-    clickhouse_host   = var.clickhouse_private_ip
-    ingest_schedule   = var.fleet_ingest_schedule
+    aws_region          = var.aws_region
+    bundle_s3_uri       = "s3://${aws_s3_object.ops_bundle.bucket}/${aws_s3_object.ops_bundle.key}"
+    ssm_prefix          = local.ssm_prefix
+    clickhouse_pw_ssm   = var.clickhouse_password_ssm_parameter
+    environment         = var.environment
+    log_level           = var.log_level
+    lakehouse_bucket    = var.lakehouse_bucket_name
+    clickhouse_host     = var.clickhouse_private_ip
+    clickhouse_database = var.clickhouse_database
+    ingest_schedule     = var.fleet_ingest_schedule
   }))
   user_data_replace_on_change = true
 

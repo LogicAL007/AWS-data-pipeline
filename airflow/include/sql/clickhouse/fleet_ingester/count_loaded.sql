@@ -2,6 +2,6 @@
 SELECT
     layer,
     uniqExact(path) AS files
-FROM fleet_analytics.lakehouse_ingest_log
+FROM {{CLICKHOUSE_DATABASE}}.lakehouse_ingest_log
 WHERE run_id = '{{RUN_ID}}'
 GROUP BY layer;

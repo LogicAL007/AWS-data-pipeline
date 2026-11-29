@@ -15,6 +15,6 @@ datasources:
       protocol: http
       secure: false
       username: $FLEET_CLICKHOUSE_USER
-      defaultDatabase: fleet_analytics
+      defaultDatabase: $FLEET_CLICKHOUSE_DATABASE
     secureJsonData:
       password: $FLEET_CLICKHOUSE_PASSWORD

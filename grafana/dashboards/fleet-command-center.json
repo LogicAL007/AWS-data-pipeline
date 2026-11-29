@@ -26,8 +26,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "clickhouse"
         },
-        "query": "SELECT DISTINCT transport_mode FROM fleet_analytics.raw_telemetry_events ORDER BY transport_mode",
-        "definition": "SELECT DISTINCT transport_mode FROM fleet_analytics.raw_telemetry_events ORDER BY transport_mode",
+        "query": "SELECT DISTINCT transport_mode FROM raw_telemetry_events ORDER BY transport_mode",
+        "definition": "SELECT DISTINCT transport_mode FROM raw_telemetry_events ORDER BY transport_mode",
         "multi": true,
         "includeAll": true,
         "current": {
@@ -68,7 +68,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT uniqExact(vehicle_id) AS vehicles FROM fleet_analytics.raw_telemetry_events WHERE event_ts >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
+          "rawSql": "SELECT uniqExact(vehicle_id) AS vehicles FROM raw_telemetry_events WHERE event_ts >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
           "format": 1,
           "queryType": "table"
         }
@@ -128,7 +128,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT countMerge(event_count) AS events FROM fleet_analytics.agg_fleet_1m WHERE bucket_1m >= now() - INTERVAL 5 MINUTE AND transport_mode IN (${mode:singlequote})",
+          "rawSql": "SELECT countMerge(event_count) AS events FROM agg_fleet_1m WHERE bucket_1m >= now() - INTERVAL 5 MINUTE AND transport_mode IN (${mode:singlequote})",
           "format": 1,
           "queryType": "table"
         }
@@ -188,7 +188,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT uniqExactIf(vehicle_id, has_critical_anomaly = 1) AS vehicles FROM fleet_analytics.raw_telemetry_events WHERE event_ts >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
+          "rawSql": "SELECT uniqExactIf(vehicle_id, has_critical_anomaly = 1) AS vehicles FROM raw_telemetry_events WHERE event_ts >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
           "format": 1,
           "queryType": "table"
         }
@@ -252,7 +252,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(avgMerge(avg_speed_kph), 1) AS kph FROM fleet_analytics.agg_fleet_1m WHERE bucket_1m >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
+          "rawSql": "SELECT round(avgMerge(avg_speed_kph), 1) AS kph FROM agg_fleet_1m WHERE bucket_1m >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
           "format": 1,
           "queryType": "table"
         }
@@ -313,7 +313,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(100 * c / greatest(c + q, 1), 2) AS pass_pct FROM ( SELECT (SELECT count() FROM fleet_analytics.raw_telemetry_events WHERE ingested_ts >= now() - INTERVAL 1 DAY) AS c, (SELECT count() FROM fleet_analytics.quarantined_telemetry_events WHERE ingested_ts >= now() - INTERVAL 1 DAY) AS q)",
+          "rawSql": "SELECT round(100 * c / greatest(c + q, 1), 2) AS pass_pct FROM ( SELECT (SELECT count() FROM raw_telemetry_events WHERE ingested_ts >= now() - INTERVAL 1 DAY) AS c, (SELECT count() FROM quarantined_telemetry_events WHERE ingested_ts >= now() - INTERVAL 1 DAY) AS q)",
           "format": 1,
           "queryType": "table"
         }
@@ -382,7 +382,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT dateDiff('second', max(ingested_ts), now64(3, 'UTC')) AS lag FROM fleet_analytics.raw_telemetry_events",
+          "rawSql": "SELECT dateDiff('second', max(ingested_ts), now64(3, 'UTC')) AS lag FROM raw_telemetry_events",
           "format": 1,
           "queryType": "table"
         }
@@ -450,7 +450,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT bucket_1m AS time, transport_mode, countMerge(event_count) AS events FROM fleet_analytics.agg_fleet_1m WHERE $__timeFilter(bucket_1m) AND transport_mode IN (${mode:singlequote}) GROUP BY time, transport_mode ORDER BY time",
+          "rawSql": "SELECT bucket_1m AS time, transport_mode, countMerge(event_count) AS events FROM agg_fleet_1m WHERE $__timeFilter(bucket_1m) AND transport_mode IN (${mode:singlequote}) GROUP BY time, transport_mode ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -506,7 +506,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT bucket_1m AS time, transport_mode, avgMerge(avg_delay_sec) AS delay FROM fleet_analytics.agg_fleet_1m WHERE $__timeFilter(bucket_1m) AND transport_mode IN (${mode:singlequote}) GROUP BY time, transport_mode ORDER BY time",
+          "rawSql": "SELECT bucket_1m AS time, transport_mode, avgMerge(avg_delay_sec) AS delay FROM agg_fleet_1m WHERE $__timeFilter(bucket_1m) AND transport_mode IN (${mode:singlequote}) GROUP BY time, transport_mode ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -562,7 +562,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT route_short_name AS route, transport_mode AS mode, operator_id AS operator, sum(total_observations) AS observations, max(distinct_vehicles) AS vehicles, round(avg(on_time_pct_3m_sla), 1) AS on_time_pct, round(avg(avg_delay_sec)) AS avg_delay_sec, sum(severe_delay_events) AS severe_delays, sum(critical_safety_events) AS critical_events FROM fleet_analytics.kpi_route_on_time_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) AND transport_mode IN (${mode:singlequote}) GROUP BY route, mode, operator ORDER BY observations DESC LIMIT 100",
+          "rawSql": "SELECT route_short_name AS route, transport_mode AS mode, operator_id AS operator, sum(total_observations) AS observations, max(distinct_vehicles) AS vehicles, round(avg(on_time_pct_3m_sla), 1) AS on_time_pct, round(avg(avg_delay_sec)) AS avg_delay_sec, sum(severe_delay_events) AS severe_delays, sum(critical_safety_events) AS critical_events FROM kpi_route_on_time_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) AND transport_mode IN (${mode:singlequote}) GROUP BY route, mode, operator ORDER BY observations DESC LIMIT 100",
           "format": 1,
           "queryType": "table"
         }
@@ -671,7 +671,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT vehicle_id, maintenance_risk_score AS risk_score FROM fleet_analytics.kpi_vehicle_maintenance_risk WHERE transport_mode IN (${mode:singlequote}) ORDER BY risk_score DESC, vehicle_id LIMIT 15",
+          "rawSql": "SELECT vehicle_id, maintenance_risk_score AS risk_score FROM kpi_vehicle_maintenance_risk WHERE transport_mode IN (${mode:singlequote}) ORDER BY risk_score DESC, vehicle_id LIMIT 15",
           "format": 1,
           "queryType": "table"
         }
@@ -742,7 +742,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT arrayJoin(quarantine_reasons) AS reason, count() AS events FROM fleet_analytics.quarantined_telemetry_events WHERE $__timeFilter(ingested_ts) GROUP BY reason ORDER BY events DESC",
+          "rawSql": "SELECT arrayJoin(quarantine_reasons) AS reason, count() AS events FROM quarantined_telemetry_events WHERE $__timeFilter(ingested_ts) GROUP BY reason ORDER BY events DESC",
           "format": 1,
           "queryType": "table"
         }
@@ -792,7 +792,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT bucket_1h AS time, sum(harsh_braking_count) AS harsh_braking, sum(door_moving_count) AS door_open_moving, sum(gps_degraded_count) AS gps_degraded FROM fleet_analytics.agg_vehicle_health_hourly WHERE $__timeFilter(bucket_1h) AND transport_mode IN (${mode:singlequote}) GROUP BY time ORDER BY time",
+          "rawSql": "SELECT bucket_1h AS time, sum(harsh_braking_count) AS harsh_braking, sum(door_moving_count) AS door_open_moving, sum(gps_degraded_count) AS gps_degraded FROM agg_vehicle_health_hourly WHERE $__timeFilter(bucket_1h) AND transport_mode IN (${mode:singlequote}) GROUP BY time ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -848,7 +848,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toStartOfFiveMinutes(ingested_at) AS time, layer, count() AS files FROM fleet_analytics.lakehouse_ingest_log WHERE $__timeFilter(ingested_at) GROUP BY time, layer ORDER BY time",
+          "rawSql": "SELECT toStartOfFiveMinutes(ingested_at) AS time, layer, count() AS files FROM lakehouse_ingest_log WHERE $__timeFilter(ingested_at) GROUP BY time, layer ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -904,7 +904,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT objective, avg_attainment_pct FROM fleet_analytics.okr_objective_progress WHERE today() BETWEEN period_start AND period_end ORDER BY objective_id",
+          "rawSql": "SELECT objective, avg_attainment_pct FROM okr_objective_progress WHERE today() BETWEEN period_start AND period_end ORDER BY objective_id",
           "format": 1,
           "queryType": "table"
         }

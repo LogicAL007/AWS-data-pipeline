@@ -5,7 +5,7 @@ fleet_clickhouse:
   outputs:
     dev:
       type: clickhouse
-      schema: fleet_analytics
+      schema: "{{ env_var('CLICKHOUSE_DATABASE') }}"
       host: "{{ env_var('CLICKHOUSE_HOST') }}"
       port: "{{ env_var('CLICKHOUSE_PORT') | int }}"
       user: "{{ env_var('CLICKHOUSE_USER') }}"
@@ -13,7 +13,7 @@ fleet_clickhouse:
       secure: false
     prod:
       type: clickhouse
-      schema: fleet_analytics
+      schema: "{{ env_var('CLICKHOUSE_DATABASE') }}"
       host: "{{ env_var('CLICKHOUSE_HOST') }}"
       port: "{{ env_var('CLICKHOUSE_PORT') | int }}"
       user: "{{ env_var('CLICKHOUSE_USER') }}"

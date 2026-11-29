@@ -57,33 +57,46 @@ def get_clickhouse_client(settings: Settings, database: str | None = None, conne
     )
 
 
-def apply_sql_file(client: Any, path: Path) -> int:
+def render_sql_template(sql: str, database: str) -> str:
+    """Substitute `{{CLICKHOUSE_DATABASE}}` with the target ClickHouse database name."""
+    return sql.replace("{{CLICKHOUSE_DATABASE}}", database)
+
+
+def apply_sql_file(client: Any, path: Path, database: str = "fleet_analytics_dev") -> int:
     """Execute every statement in `path`; return the number executed."""
-    statements = split_sql_statements(path.read_text(encoding="utf-8"))
+    sql = render_sql_template(path.read_text(encoding="utf-8"), database)
+    statements = split_sql_statements(sql)
     for statement in statements:
         client.command(statement)
-    logger.info("Applied %d statements from %s", len(statements), path)
+    logger.info("Applied %d statements from %s (database=%s)", len(statements), path, database)
     return len(statements)
 
 
-def apply_schema_dir(client: Any, schema_dir: Path = DEFAULT_SCHEMA_DIR) -> int:
+def apply_schema_dir(
+    client: Any,
+    schema_dir: Path = DEFAULT_SCHEMA_DIR,
+    database: str = "fleet_analytics_dev",
+) -> int:
     """Apply all `*.sql` files in lexical order (01_..., 02_...)."""
-    return sum(apply_sql_file(client, p) for p in sorted(schema_dir.glob("*.sql")))
+    return sum(apply_sql_file(client, p, database=database) for p in sorted(schema_dir.glob("*.sql")))
 
 
 def main(argv: list[str] | None = None) -> int:
     configure_logging()
     parser = argparse.ArgumentParser(prog="fleet-ch-migrate", description="Apply ClickHouse DDL files.")
     parser.add_argument("--schema-dir", type=Path, default=DEFAULT_SCHEMA_DIR)
+    parser.add_argument("--database", type=str, default=None, help="Target ClickHouse database (defaults to CLICKHOUSE_DATABASE).")
     parser.add_argument("files", nargs="*", type=Path, help="Specific SQL files (default: all in --schema-dir).")
     args = parser.parse_args(argv)
 
-    client = get_clickhouse_client(get_settings())
+    settings = get_settings()
+    database = args.database or settings.clickhouse_database
+    client = get_clickhouse_client(settings)
     if args.files:
-        total = sum(apply_sql_file(client, f) for f in args.files)
+        total = sum(apply_sql_file(client, f, database=database) for f in args.files)
     else:
-        total = apply_schema_dir(client, args.schema_dir)
-    logger.info("ClickHouse migration complete (%d statements)", total)
+        total = apply_schema_dir(client, args.schema_dir, database=database)
+    logger.info("ClickHouse migration complete (%d statements, database=%s)", total, database)
     return 0
 
 

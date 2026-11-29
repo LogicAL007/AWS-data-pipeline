@@ -30,6 +30,42 @@ variable "kinesis_retention_hours" {
   default = 48
 }
 
+variable "create_clickhouse_instance" {
+  type        = bool
+  default     = true
+  description = "Provision a ClickHouse EC2 instance in this environment. Set false in dev to share prod's instance via an isolated schema (e.g. fleet_analytics_dev)."
+}
+
+variable "clickhouse_database" {
+  type        = string
+  default     = "fleet_analytics"
+  description = "ClickHouse database/schema for this environment (e.g. fleet_analytics_dev in dev, fleet_analytics in prod)."
+}
+
+variable "clickhouse_additional_databases" {
+  type        = list(string)
+  default     = []
+  description = "Additional ClickHouse schemas to bootstrap on this instance (e.g. [\"fleet_analytics_dev\"] on prod's shared host)."
+}
+
+variable "clickhouse_additional_allowed_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "Additional private VPC CIDRs allowed to reach this ClickHouse host (e.g. dev VPC CIDR)."
+}
+
+variable "shared_clickhouse_host" {
+  type        = string
+  default     = ""
+  description = "Private IP/hostname of the shared ClickHouse instance when create_clickhouse_instance = false."
+}
+
+variable "shared_clickhouse_password_ssm_parameter" {
+  type        = string
+  default     = ""
+  description = "SSM Parameter Store path for the shared ClickHouse password when create_clickhouse_instance = false."
+}
+
 variable "clickhouse_instance_type" {
   type    = string
   default = "m7g.large"
@@ -57,7 +93,7 @@ variable "ops_instance_type" {
 
 variable "fleet_ingest_schedule" {
   type        = string
-  default     = "*/5 * * * *"
+  default     = "*/15 * * * *"
   description = "Cron for the Airflow S3 Silver -> ClickHouse ingestion DAG"
 }
 

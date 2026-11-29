@@ -22,6 +22,35 @@ variable "kinesis_retention_hours" {
   type = number
 }
 
+variable "create_clickhouse_instance" {
+  type    = bool
+  default = true
+}
+
+variable "clickhouse_database" {
+  type = string
+}
+
+variable "clickhouse_additional_databases" {
+  type    = list(string)
+  default = []
+}
+
+variable "clickhouse_additional_allowed_cidrs" {
+  type    = list(string)
+  default = []
+}
+
+variable "shared_clickhouse_host" {
+  type    = string
+  default = ""
+}
+
+variable "shared_clickhouse_password_ssm_parameter" {
+  type    = string
+  default = ""
+}
+
 variable "clickhouse_instance_type" {
   type = string
 }

@@ -13,6 +13,7 @@ set -a; . "$ROOT/.env"; set +a
 
 API="${INGEST_API_URL:?}"
 CH="http://${CLICKHOUSE_USER:?}:${CLICKHOUSE_PASSWORD:?}@${CLICKHOUSE_HOST:?}:${CLICKHOUSE_PORT:?}"
+DB="${CLICKHOUSE_DATABASE:?}"
 BUCKET="${S3_LAKEHOUSE_BUCKET:?}"
 TABLE="${DYNAMODB_TABLE_NAME:?}"
 AWS_LOCAL=(aws --endpoint-url "${AWS_ENDPOINT_URL:?}" --region "${AWS_REGION:?}")
@@ -28,21 +29,29 @@ echo "Waiting for ingest API..."
 for _ in $(seq 1 60); do curl -fsS "$API/v1/health" >/dev/null 2>&1 && break; sleep 2; done
 curl -fsS "$API/v1/health" >/dev/null
 
-before=$(ch "SELECT count() FROM fleet_analytics.raw_telemetry_events")
+before=$(ch "SELECT count() FROM ${DB}.raw_telemetry_events")
 INGEST_API_URL="$API" uv run fleet-bridge --source simulator --sink api --max-events 300
 
 import_errors=$("${COMPOSE[@]}" exec -T airflow-scheduler airflow dags list-import-errors -o json 2>/dev/null || echo '[]')
 [ "$import_errors" = "[]" ] || { echo "FAIL: Airflow DAG import errors: $import_errors"; exit 1; }
 
-sla_obs() { ch "SELECT if((SELECT count() FROM system.tables WHERE database = 'fleet_analytics' AND name = 'kpi_route_on_time_daily') = 0, 0, (SELECT sum(total_observations) FROM fleet_analytics.kpi_route_on_time_daily))" 2>/dev/null || echo 0; }
+sla_obs() { ch "SELECT if((SELECT count() FROM system.tables WHERE database = '${DB}' AND name = 'kpi_route_on_time_daily') = 0, 0, (SELECT sum(total_observations) FROM ${DB}.kpi_route_on_time_daily))" 2>/dev/null || echo 0; }
 sla_before=$(sla_obs)
-echo "Waiting for Airflow to load Silver into ClickHouse (Firehose buffer + curator + fleet_lakehouse_ingest)..."
+echo "Waiting for Firehose + curator to land Silver Parquet in S3..."
+for _ in $(seq 1 30); do
+  silver_now=$("${AWS_LOCAL[@]}" s3 ls "s3://$BUCKET/silver/telemetry/" --recursive | wc -l | tr -d ' ')
+  [ "$silver_now" -gt 0 ] && break
+  sleep 2
+done
+echo "Triggering Airflow fleet_lakehouse_ingest DAG..."
+"${COMPOSE[@]}" exec -T airflow-scheduler airflow dags trigger fleet_lakehouse_ingest >/dev/null
+echo "Waiting for Airflow to load Silver into ClickHouse..."
 for _ in $(seq 1 60); do
-  after=$(ch "SELECT count() FROM fleet_analytics.raw_telemetry_events")
+  after=$(ch "SELECT count() FROM ${DB}.raw_telemetry_events")
   [ "$after" -gt "$before" ] && break
   sleep 3
 done
-after=$(ch "SELECT count() FROM fleet_analytics.raw_telemetry_events")
+after=$(ch "SELECT count() FROM ${DB}.raw_telemetry_events")
 
 echo "Waiting for the asset-triggered dbt DAG to rebuild the marts with the new events..."
 for _ in $(seq 1 40); do
@@ -52,7 +61,7 @@ done
 sla_after=$(sla_obs)
 twins=$("${AWS_LOCAL[@]}" dynamodb scan --table-name "$TABLE" --select COUNT --query Count --output text)
 silver=$("${AWS_LOCAL[@]}" s3 ls "s3://$BUCKET/silver/telemetry/" --recursive | wc -l | tr -d ' ')
-mv_rows=$(ch "SELECT countMerge(event_count) FROM fleet_analytics.agg_fleet_1m")
+mv_rows=$(ch "SELECT countMerge(event_count) FROM ${DB}.agg_fleet_1m")
 grafana_ch=$(curl -fsS "$GRAFANA/api/datasources/uid/clickhouse/health" | grep -c '"status":"OK"' || true)
 dashboard=0
 for uid in fleet-command-center fleet-kpis fleet-okrs; do

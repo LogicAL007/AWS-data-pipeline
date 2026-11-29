@@ -7,7 +7,8 @@ from pathlib import Path
 def read_sql(name: str, **placeholders: str) -> list[str]:
     """Load `FLEET_SQL_DIR/<name>`, substitute `{{PLACEHOLDERS}}`, and split into statements."""
     text = (Path(os.environ["FLEET_SQL_DIR"]) / name).read_text(encoding="utf-8")
-    for key, value in placeholders.items():
+    values = {"CLICKHOUSE_DATABASE": os.environ["CLICKHOUSE_DATABASE"], **placeholders}
+    for key, value in values.items():
         text = text.replace("{{" + key + "}}", value)
     statements: list[str] = []
     current: list[str] = []

@@ -157,6 +157,7 @@ services:
       FLEET_CLICKHOUSE_PORT: ${STACK_CLICKHOUSE_PORT:?}
       FLEET_CLICKHOUSE_USER: ${CLICKHOUSE_USER:?}
       FLEET_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?}
+      FLEET_CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:?}
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards:/etc/grafana/dashboards:ro

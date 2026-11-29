@@ -2,7 +2,7 @@ version: 2
 
 sources:
   - name: fleet_raw
-    schema: fleet_analytics
+    schema: "{{ env_var('CLICKHOUSE_DATABASE') }}"
     description: >
       Silver telemetry and quarantine tables in self-hosted ClickHouse, loaded from the S3
       lakehouse by the pull ingestion (Airflow fleet_lakehouse_ingest, include/sql/clickhouse/fleet_ingester/*.sql).

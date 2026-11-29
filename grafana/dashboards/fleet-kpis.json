@@ -41,8 +41,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "clickhouse"
         },
-        "query": "SELECT DISTINCT transport_mode FROM fleet_analytics.dim_route ORDER BY transport_mode",
-        "definition": "SELECT DISTINCT transport_mode FROM fleet_analytics.dim_route ORDER BY transport_mode",
+        "query": "SELECT DISTINCT transport_mode FROM dim_route ORDER BY transport_mode",
+        "definition": "SELECT DISTINCT transport_mode FROM dim_route ORDER BY transport_mode",
         "multi": true,
         "includeAll": true,
         "refresh": 2,
@@ -65,8 +65,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "clickhouse"
         },
-        "query": "SELECT operator_id FROM fleet_analytics.dim_operator ORDER BY operator_id",
-        "definition": "SELECT operator_id FROM fleet_analytics.dim_operator ORDER BY operator_id",
+        "query": "SELECT operator_id FROM dim_operator ORDER BY operator_id",
+        "definition": "SELECT operator_id FROM dim_operator ORDER BY operator_id",
         "multi": true,
         "includeAll": true,
         "refresh": 2,
@@ -120,7 +120,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(100 * (1 - sum(late_events) / sum(total_events)), 2) AS on_time_pct FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
+          "rawSql": "SELECT round(100 * (1 - sum(late_events) / sum(total_events)), 2) AS on_time_pct FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
           "format": 1,
           "queryType": "table"
         }
@@ -190,7 +190,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(100 * sum(severe_late_events) / sum(total_events), 2) AS severe_late_pct FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
+          "rawSql": "SELECT round(100 * sum(severe_late_events) / sum(total_events), 2) AS severe_late_pct FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
           "format": 1,
           "queryType": "table"
         }
@@ -260,7 +260,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(1000 * sum(harsh_braking_events) / sum(total_events), 2) AS per_1k FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
+          "rawSql": "SELECT round(1000 * sum(harsh_braking_events) / sum(total_events), 2) AS per_1k FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
           "format": 1,
           "queryType": "table"
         }
@@ -330,7 +330,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(1000 * sum(critical_anomaly_events) / sum(total_events), 2) AS per_1k FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
+          "rawSql": "SELECT round(1000 * sum(critical_anomaly_events) / sum(total_events), 2) AS per_1k FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
           "format": 1,
           "queryType": "table"
         }
@@ -400,7 +400,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(sum(ingestion_lag_sec_sum) / sum(total_events), 1) AS lag_sec FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
+          "rawSql": "SELECT round(sum(ingestion_lag_sec_sum) / sum(total_events), 1) AS lag_sec FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
           "format": 1,
           "queryType": "table"
         }
@@ -470,7 +470,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT round(avg(active_vehicles)) AS vehicles FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
+          "rawSql": "SELECT round(avg(active_vehicles)) AS vehicles FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime)",
           "format": 1,
           "queryType": "table"
         }
@@ -532,7 +532,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(event_date) AS time, on_time_pct, severe_late_pct FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
+          "rawSql": "SELECT toDateTime(event_date) AS time, on_time_pct, severe_late_pct FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -602,7 +602,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(event_date) AS time, harsh_braking_per_1k_events AS harsh_braking, critical_anomalies_per_1k_events AS critical_anomalies FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
+          "rawSql": "SELECT toDateTime(event_date) AS time, harsh_braking_per_1k_events AS harsh_braking, critical_anomalies_per_1k_events AS critical_anomalies FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -656,7 +656,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(event_date) AS time, total_events AS events, active_vehicles FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
+          "rawSql": "SELECT toDateTime(event_date) AS time, total_events AS events, active_vehicles FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -735,7 +735,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(event_date) AS time, avg_ingestion_lag_sec AS ingestion_lag, gps_degraded_pct AS gps_degraded, offline_replay_pct AS offline_replay FROM fleet_analytics.kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
+          "rawSql": "SELECT toDateTime(event_date) AS time, avg_ingestion_lag_sec AS ingestion_lag, gps_degraded_pct AS gps_degraded, offline_replay_pct AS offline_replay FROM kpi_fleet_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -835,7 +835,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT toDateTime(event_date) AS time, transport_mode, round(sum(on_time_pct_3m_sla * total_observations) / sum(total_observations), 2) AS on_time FROM fleet_analytics.kpi_route_on_time_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) AND transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) GROUP BY time, transport_mode ORDER BY time",
+          "rawSql": "SELECT toDateTime(event_date) AS time, transport_mode, round(sum(on_time_pct_3m_sla * total_observations) / sum(total_observations), 2) AS on_time FROM kpi_route_on_time_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) AND transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) GROUP BY time, transport_mode ORDER BY time",
           "format": 0,
           "queryType": "timeseries"
         }
@@ -889,7 +889,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT route_short_name AS route, transport_mode AS mode, operator_id AS operator, sum(total_observations) AS observations, round(sum(on_time_pct_3m_sla * total_observations) / sum(total_observations), 1) AS on_time_pct, min(p95_worst_delay_sec) AS worst_p95_delay_sec, sum(severe_delay_events) AS severe_delays FROM fleet_analytics.kpi_route_on_time_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) AND transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) GROUP BY route, mode, operator HAVING observations >= 10 ORDER BY on_time_pct, observations DESC LIMIT 15",
+          "rawSql": "SELECT route_short_name AS route, transport_mode AS mode, operator_id AS operator, sum(total_observations) AS observations, round(sum(on_time_pct_3m_sla * total_observations) / sum(total_observations), 1) AS on_time_pct, min(p95_worst_delay_sec) AS worst_p95_delay_sec, sum(severe_delay_events) AS severe_delays FROM kpi_route_on_time_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) AND transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) GROUP BY route, mode, operator HAVING observations >= 10 ORDER BY on_time_pct, observations DESC LIMIT 15",
           "format": 1,
           "queryType": "table"
         }
@@ -999,7 +999,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT risk_tier, count() AS vehicles FROM fleet_analytics.kpi_vehicle_maintenance_risk WHERE transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) GROUP BY risk_tier ORDER BY risk_tier",
+          "rawSql": "SELECT risk_tier, count() AS vehicles FROM kpi_vehicle_maintenance_risk WHERE transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) GROUP BY risk_tier ORDER BY risk_tier",
           "format": 1,
           "queryType": "table"
         }
@@ -1095,7 +1095,7 @@
             "uid": "clickhouse"
           },
           "editorType": "sql",
-          "rawSql": "SELECT vehicle_id AS vehicle, operator_id AS operator, transport_mode AS mode, maintenance_risk_score AS risk_score, risk_tier AS tier, harsh_braking_events AS harsh_braking, door_open_moving_events AS door_open_moving, harsh_accel_events AS harsh_accel, gps_degraded_events AS gps_degraded, offline_replay_events AS offline_replay, round(latest_odometer_m / 1000) AS odometer_km, last_seen_ts AS last_seen FROM fleet_analytics.kpi_vehicle_maintenance_risk WHERE transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) ORDER BY risk_score DESC, vehicle LIMIT 25",
+          "rawSql": "SELECT vehicle_id AS vehicle, operator_id AS operator, transport_mode AS mode, maintenance_risk_score AS risk_score, risk_tier AS tier, harsh_braking_events AS harsh_braking, door_open_moving_events AS door_open_moving, harsh_accel_events AS harsh_accel, gps_degraded_events AS gps_degraded, offline_replay_events AS offline_replay, round(latest_odometer_m / 1000) AS odometer_km, last_seen_ts AS last_seen FROM kpi_vehicle_maintenance_risk WHERE transport_mode IN (${mode:singlequote}) AND operator_id IN (${operator:singlequote}) ORDER BY risk_score DESC, vehicle LIMIT 25",
           "format": 1,
           "queryType": "table"
         }

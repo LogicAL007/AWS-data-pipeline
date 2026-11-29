@@ -79,7 +79,7 @@ class ClickHouseAnalyticalLoader:
         port: int = 8123,
         username: str = "fleet_admin",
         password: str = "fleet_local_dev",
-        database: str = "fleet_analytics",
+        database: str = "fleet_analytics_dev",
         connect_timeout: float = 2.0,
     ) -> None:
         import clickhouse_connect

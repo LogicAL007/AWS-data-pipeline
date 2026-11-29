@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     clickhouse_port: int = Field(default=8123)
     clickhouse_user: str = Field(default="fleet_admin")
     clickhouse_password: SecretStr = Field(default=SecretStr("fleet_local_dev"))
-    clickhouse_database: str = Field(default="fleet_analytics")
+    clickhouse_database: str = Field(default="fleet_analytics_dev")
     # How the ClickHouse *server* reaches the lakehouse bucket for S3 pull ingestion.
     # Unset in AWS (virtual-hosted S3 URL + EC2 instance profile); LocalStack in Docker Compose.
     clickhouse_s3_endpoint: str | None = Field(default=None)

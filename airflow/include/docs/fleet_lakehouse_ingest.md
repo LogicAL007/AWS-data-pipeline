@@ -3,7 +3,7 @@
 Loads new Silver and Quarantine Parquet files from S3 into ClickHouse, each file once.
 
 ## When it runs
-On the cron in `FLEET_INGEST_SCHEDULE` (every minute locally, every 5 minutes in AWS).
+On the cron in `FLEET_INGEST_SCHEDULE` (every 5 minutes locally, every 15 minutes in AWS).
 
 ## Steps
 ```text

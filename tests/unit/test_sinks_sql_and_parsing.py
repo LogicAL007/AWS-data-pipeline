@@ -11,7 +11,11 @@ import httpx
 
 from fleet_telemetry.bridge.sinks import HttpApiGatewaySink, KinesisDirectSink
 from fleet_telemetry.bridge.sources import stream_simulated_helsinki_fleet
-from fleet_telemetry.lakehouse.clickhouse_schema import DEFAULT_SCHEMA_DIR, split_sql_statements
+from fleet_telemetry.lakehouse.clickhouse_schema import (
+    DEFAULT_SCHEMA_DIR,
+    render_sql_template,
+    split_sql_statements,
+)
 from fleet_telemetry.lakehouse.silver_curation import parse_bronze_payload
 from fleet_telemetry.local_runtime.api_server import build_apigw_v2_event
 
@@ -65,8 +69,10 @@ def test_parse_bronze_handles_ndjson_concatenated_and_garbage() -> None:
 
 
 def test_schema_files_split_into_statements() -> None:
-    statements = split_sql_statements((DEFAULT_SCHEMA_DIR / "01_schema.sql").read_text())
-    assert statements[0] == "CREATE DATABASE IF NOT EXISTS fleet_analytics"
+    rendered = render_sql_template((DEFAULT_SCHEMA_DIR / "01_schema.sql").read_text(), "fleet_analytics_dev")
+    statements = split_sql_statements(rendered)
+    assert statements[0] == "CREATE DATABASE IF NOT EXISTS fleet_analytics_dev"
+    assert "{{" not in rendered
     assert all(";" not in s.splitlines()[-1] for s in statements)
     assert sum(s.startswith("CREATE MATERIALIZED VIEW") for s in statements) == 2
 

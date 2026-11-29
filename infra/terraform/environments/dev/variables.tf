@@ -22,12 +22,45 @@ variable "kinesis_retention_hours" {
   type = number
 }
 
-variable "clickhouse_instance_type" {
+variable "create_clickhouse_instance" {
+  type    = bool
+  default = false
+}
+
+variable "clickhouse_database" {
   type = string
 }
 
+variable "clickhouse_additional_databases" {
+  type    = list(string)
+  default = []
+}
+
+variable "clickhouse_additional_allowed_cidrs" {
+  type    = list(string)
+  default = []
+}
+
+variable "shared_clickhouse_host" {
+  type        = string
+  default     = ""
+  description = "Private IP/hostname of the shared ClickHouse instance (prod output `clickhouse_private_ip`)."
+}
+
+variable "shared_clickhouse_password_ssm_parameter" {
+  type        = string
+  default     = ""
+  description = "SSM Parameter Store path for the shared ClickHouse admin password."
+}
+
+variable "clickhouse_instance_type" {
+  type    = string
+  default = "m7g.large"
+}
+
 variable "clickhouse_ebs_volume_size_gb" {
-  type = number
+  type    = number
+  default = 100
 }
 
 variable "log_retention_days" {

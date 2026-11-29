@@ -5,5 +5,5 @@ SELECT
     if(endsWith(engine, 'View'), 'VIEW', 'TABLE') AS kind
 FROM system.tables
 WHERE
-    database = 'fleet_analytics'
+    database = '{{CLICKHOUSE_DATABASE}}'
     AND (name LIKE '%\_\_dbt\_tmp%' OR name LIKE '%\_\_dbt\_backup%' OR name LIKE '%\_\_dbt\_new\_data%');
