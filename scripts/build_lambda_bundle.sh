@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Build dist/lambda_bundle.zip for the arm64 python3.12 Lambdas (ingest API, twin consumer,
-# lakehouse curator). Core dependencies only (pyproject `dependencies`, no extras), installed as
-# manylinux_2_28 aarch64 wheels (Lambda python3.12 = Amazon Linux 2023, glibc 2.34). boto3/botocore are provided by the Lambda runtime and left out.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

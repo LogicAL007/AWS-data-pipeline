@@ -1,16 +1,3 @@
-"""S3-triggered Lambda curating each Firehose Bronze object into Silver + Quarantine Parquet.
-
-Trigger: S3 `ObjectCreated` on `bronze/hsl_hfp/` (Firehose GZIP NDJSON, one object per buffer).
-Output:  `silver/telemetry/dt=<event date>/part-<id>.parquet`
-         `quarantine/telemetry/dt=<event date>/quarantine-<id>.parquet`
-         `quarantine/contract_errors/dt=<today>/rejects-<id>.jsonl.gz`
-
-`<id>` is derived from the Bronze key, so S3 at-least-once notifications and Lambda async retries
-overwrite the same files instead of duplicating data. Failures raise, so Lambda retries the event
-and finally routes it to the curator on-failure SQS destination (see Terraform `compute` module).
-ClickHouse then pulls new Silver files (Airflow fleet_lakehouse_ingest, airflow/include/sql/clickhouse/fleet_ingester/*.sql).
-"""
-
 from __future__ import annotations
 
 import os
@@ -31,6 +18,11 @@ _s3_client: Any | None = None
 
 
 def _get_s3() -> Any:
+    """Return the S3 client, creating it on first use and reusing it across invocations.
+
+    Returns:
+        boto3 S3 client for ``AWS_REGION`` and ``AWS_ENDPOINT_URL``.
+    """
     global _s3_client
     if _s3_client is None:
         _s3_client = boto3.client(
@@ -48,6 +40,17 @@ def reset_clients() -> None:
 
 
 def _bronze_objects(event: dict[str, Any]) -> list[tuple[str, str]]:
+    """List the Bronze objects named in an S3 event notification.
+
+    Object keys are URL-decoded (S3 notifications encode them); keys outside the Bronze prefix
+    are skipped.
+
+    Args:
+        event: S3 ``ObjectCreated`` notification.
+
+    Returns:
+        ``(bucket, key)`` pairs of Bronze objects to curate.
+    """
     objects: list[tuple[str, str]] = []
     for record in event.get("Records", []):
         s3_info = record.get("s3", {})
@@ -55,7 +58,7 @@ def _bronze_objects(event: dict[str, Any]) -> list[tuple[str, str]]:
         key = s3_info.get("object", {}).get("key")
         if not bucket or not key:
             continue
-        key = unquote_plus(key)  # S3 notifications URL-encode object keys
+        key = unquote_plus(key)
         if key.startswith(f"{BRONZE_PREFIX}/"):
             objects.append((bucket, key))
         else:

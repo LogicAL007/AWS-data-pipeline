@@ -1,5 +1,3 @@
-"""Integration tests for Ingestion API + Kinesis + DynamoDB Single-Table Twin Consumer using moto."""
-
 from __future__ import annotations
 
 import base64
@@ -23,6 +21,19 @@ def _make_event(
     acc: float = 0.2,
     delay_sec: int = -30,
 ) -> TelemetryEventV1:
+    """Build a valid bus telemetry event for the streaming tests.
+
+    Args:
+        vehicle_id: Operator-qualified vehicle id.
+        operator_id: HSL operator code.
+        event_ts: Event time; defaults to 2026-06-06 12:00 UTC.
+        speed_mps: Speed in metres per second.
+        acc: Acceleration in m/s².
+        delay_sec: Schedule delay (negative = late).
+
+    Returns:
+        The telemetry event.
+    """
     ts = event_ts or datetime(2026, 6, 6, 12, 0, 0, tzinfo=UTC)
     return TelemetryEventV1(
         event_id=compute_event_id(operator_id, vehicle_id, "VP", ts, 10000),
@@ -50,17 +61,16 @@ def _make_event(
 def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
     aws_env: AwsEnv, lambda_ctx: DummyLambdaContext
 ) -> None:
+    """Test ingest through the API Lambda, monotonic twin updates for late replays and DLQ routing of poison pills."""
     dlq_url = aws_env.dlq_url
     ctx = lambda_ctx
 
-    # Recent timestamps: active alerts carry a 24h TTL relative to event_ts
     newer_ts = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=1)
     older_ts = newer_ts - timedelta(minutes=4)
 
     newer_ev = _make_event(event_ts=newer_ts, speed_mps=15.0, acc=-4.2, delay_sec=-720)
     older_replay_ev = _make_event(event_ts=older_ts, speed_mps=2.0, acc=0.0, delay_sec=0)
 
-    # 1. POST batch through Ingestion API Lambda
     api_event = {
         "requestContext": {"http": {"method": "POST", "path": "/v1/telemetry/batch"}},
         "body": json.dumps(
@@ -71,7 +81,6 @@ def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
     assert resp["statusCode"] == 202
     assert json.loads(resp["body"])["accepted"] == 2
 
-    # 2. Invalid schema is rejected with 400
     bad_resp = ingest_api.lambda_handler(
         {
             "requestContext": {"http": {"method": "POST", "path": "/v1/telemetry"}},
@@ -81,7 +90,6 @@ def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
     )
     assert bad_resp["statusCode"] == 400
 
-    # 3. Feed Kinesis records + 1 poison pill into Device-Twin Consumer Lambda
     kinesis_event = {
         "Records": [
             {
@@ -92,7 +100,6 @@ def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
                 }
             },
             {
-                # Late offline replay arrives AFTER newer event -> must NOT regress live twin!
                 "kinesis": {
                     "sequenceNumber": "1002",
                     "partitionKey": older_replay_ev.vehicle_id,
@@ -100,7 +107,6 @@ def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
                 }
             },
             {
-                # Poison pill corrupt JSON -> routed to SQS DLQ, shard NOT stalled!
                 "kinesis": {
                     "sequenceNumber": "1003",
                     "partitionKey": "corrupt",
@@ -112,7 +118,6 @@ def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
     consumer_resp = twin_consumer.lambda_handler(kinesis_event, ctx)
     assert consumer_resp == {"batchItemFailures": []}
 
-    # 4. Verify live twin via GET /v1/vehicles/{id}/twin preserved the NEWER state + alerts
     get_resp = ingest_api.lambda_handler(
         {
             "requestContext": {"http": {"method": "GET", "path": "/v1/vehicles/22:1281/twin"}},
@@ -127,7 +132,6 @@ def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
     alert_codes = {a["alert_code"] for a in twin["alerts"]}
     assert {"HARSH_BRAKING", "SEVERE_DELAY"}.issubset(alert_codes)
 
-    # 5. Verify fleet operator lookup via GSI1
     fleet_resp = ingest_api.lambda_handler(
         {
             "requestContext": {"http": {"method": "GET", "path": "/v1/fleets/22/vehicles"}},
@@ -138,7 +142,6 @@ def test_end_to_end_ingest_monotonic_twin_and_poison_pill_dlq(
     assert fleet_resp["statusCode"] == 200
     assert json.loads(fleet_resp["body"])["count"] == 1
 
-    # 6. Verify poison pill arrived in SQS DLQ
     sqs = boto3.client("sqs", region_name="eu-west-1")
     msgs = sqs.receive_message(QueueUrl=dlq_url, MaxNumberOfMessages=5).get("Messages", [])
     assert len(msgs) == 1
@@ -166,6 +169,7 @@ def test_expired_alerts_hidden(aws_env: AwsEnv, lambda_ctx: DummyLambdaContext) 
 def test_dlq_outage_reports_batch_item_failure(
     aws_env: AwsEnv, lambda_ctx: DummyLambdaContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Test that a record the DLQ cannot accept is reported as a batch item failure."""
     monkeypatch.setenv("SQS_DLQ_URL", "https://sqs.eu-west-1.amazonaws.com/000000000000/does-not-exist")
     twin_consumer.reset_clients()
     event = {

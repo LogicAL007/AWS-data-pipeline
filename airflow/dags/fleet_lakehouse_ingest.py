@@ -8,7 +8,7 @@ from typing import Any
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Asset, task
 from airflow.sdk.exceptions import AirflowSkipException
-from clickhouse_client import get_clickhouse_client  # airflow/plugins
+from clickhouse_client import get_clickhouse_client
 from dag_docs import load_dag_docs
 from dag_tasks import log_run, wait_for_previous_run
 from sql_loader import read_sql
@@ -43,14 +43,13 @@ def ingest_placeholders(run_id: str) -> dict[str, str]:
     """Values for the {{...}} placeholders in fleet_ingester/01_stage.sql & fleet_ingester/02_load.sql."""
     endpoint = os.environ.get("CLICKHOUSE_S3_ENDPOINT", "").strip()
     bucket, region = os.environ["S3_LAKEHOUSE_BUCKET"], os.environ["AWS_REGION"]
-    # As seen from the ClickHouse server: LocalStack path-style locally, virtual-hosted in AWS
     base = f"{endpoint.rstrip('/')}/{bucket}" if endpoint else f"https://{bucket}.s3.{region}.amazonaws.com"
     key, secret = os.environ.get("CLICKHOUSE_S3_ACCESS_KEY", ""), os.environ.get("CLICKHOUSE_S3_SECRET_KEY", "")
     return {
         "STAGE_TABLE": stage_table_name(run_id),
         "SILVER_URL": f"{base}/silver/telemetry",
         "QUARANTINE_URL": f"{base}/quarantine/telemetry",
-        "S3_AUTH": f", '{key}', '{secret}'" if key and secret else "",  # blank in AWS: instance role
+        "S3_AUTH": f", '{key}', '{secret}'" if key and secret else "",
         "DT_GLOB": recent_dt_glob(),
         "RUN_ID": run_id,
     }

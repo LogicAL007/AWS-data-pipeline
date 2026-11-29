@@ -26,3 +26,9 @@ variable "apply_role_policy_arn" {
   type    = string
   default = "arn:aws:iam::aws:policy/AdministratorAccess"
 }
+
+variable "create_github_oidc_provider" {
+  type        = bool
+  default     = true
+  description = "Create the GitHub Actions OIDC provider. Set false when the AWS account already has one (one per account) to reuse it."
+}

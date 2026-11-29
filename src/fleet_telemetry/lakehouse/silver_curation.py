@@ -1,21 +1,3 @@
-"""Bronze -> Silver Lakehouse curation with event_id deduplication, Quarantine, and Reconciliation.
-
-One curation engine, two storage backends:
-  1. Local filesystem lakehouse (`data/lakehouse/{bronze,silver,quarantine}`) for $0 dev/demo.
-  2. AWS S3 / LocalStack S3 (`s3://<bucket>/{bronze,silver,quarantine}`), driven per Bronze
-     object by the `lakehouse_curator` Lambda (S3 ObjectCreated notification).
-
-Guarantee (asserted on every run):
-  `bronze_total - contract_rejected - duplicates_removed == silver_valid + quarantined`
-  Records that fail the data contract are persisted verbatim under `quarantine/contract_errors/`,
-  and records that fail sensor bounds land in `quarantine/telemetry/` with structured
-  `quarantine_reasons` — nothing is ever silently dropped.
-
-Silver and Quarantine Parquet files use explicit Arrow schemas so that every file has the same
-column types regardless of which optional sensor fields happen to be null in a batch. ClickHouse
-reads these files directly from S3 (see `airflow/include/sql/clickhouse/fleet_ingester/*.sql`).
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -103,6 +85,11 @@ class CurationReport:
 
     @property
     def reconciled(self) -> bool:
+        """Check that every Bronze record is accounted for.
+
+        Returns:
+            ``True`` if Bronze total minus rejects and duplicates equals Silver plus Quarantine.
+        """
         return (self.bronze_total - self.contract_rejected - self.duplicates_removed) == (
             self.silver_valid + self.quarantined
         )
@@ -125,6 +112,11 @@ class ParsedBronze:
 
     @property
     def total(self) -> int:
+        """Count every record read from the Bronze payload.
+
+        Returns:
+            Parsed events plus rejected lines.
+        """
         return len(self.events) + len(self.rejects)
 
 
@@ -140,9 +132,23 @@ class LocalLakehouseStore:
     """Filesystem-backed lakehouse rooted at `lakehouse_dir`."""
 
     def __init__(self, lakehouse_dir: Path) -> None:
+        """Create a store that writes lakehouse objects under a local folder.
+
+        Args:
+            lakehouse_dir: Root folder; object keys become relative paths below it.
+        """
         self._root = lakehouse_dir
 
     def put_bytes(self, key: str, data: bytes) -> str:
+        """Write an object to the local lakehouse, creating parent folders.
+
+        Args:
+            key: Object key, used as a relative path.
+            data: Object content.
+
+        Returns:
+            The path of the written file.
+        """
         path = self._root / key
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
@@ -153,10 +159,25 @@ class S3LakehouseStore:
     """S3 (or LocalStack S3) backed lakehouse bucket."""
 
     def __init__(self, bucket: str, s3_client: Any) -> None:
+        """Create a store that writes lakehouse objects to an S3 bucket.
+
+        Args:
+            bucket: Lakehouse bucket name.
+            s3_client: boto3 S3 client.
+        """
         self._bucket = bucket
         self._s3 = s3_client
 
     def put_bytes(self, key: str, data: bytes) -> str:
+        """Upload an object to the lakehouse bucket.
+
+        Args:
+            key: Object key.
+            data: Object content.
+
+        Returns:
+            The ``s3://`` URI of the object.
+        """
         self._s3.put_object(Bucket=self._bucket, Key=key, Body=data)
         return f"s3://{self._bucket}/{key}"
 
@@ -179,7 +200,6 @@ def _iter_json_documents(text: str) -> Iterable[str]:
         try:
             _, end = decoder.raw_decode(text, idx)
         except json.JSONDecodeError:
-            # Unparseable fragment: emit the remainder of the line so it is quarantined, then resync.
             newline = text.find("\n", idx)
             end = length if newline == -1 else newline
         yield text[idx:end]
@@ -199,12 +219,16 @@ def parse_bronze_payload(raw: bytes) -> ParsedBronze:
     return parsed
 
 
-# --------------------------------------------------------------------------------------------
-# Curation core
-# --------------------------------------------------------------------------------------------
-
 
 def _event_to_silver_row(event: TelemetryEventV1) -> dict[str, Any]:
+    """Flatten an event into a Silver Parquet row, with its anomaly codes.
+
+    Args:
+        event: Validated telemetry event.
+
+    Returns:
+        Row matching the Silver Parquet schema (empty strings instead of missing route fields).
+    """
     anomalies = event.detect_anomalies()
     return {
         "event_id": event.event_id,
@@ -238,12 +262,26 @@ def _event_to_silver_row(event: TelemetryEventV1) -> dict[str, Any]:
 
 
 def _parquet_bytes(rows: list[dict[str, Any]], schema: pa.Schema) -> bytes:
+    """Serialise rows to zstd-compressed Parquet.
+
+    Args:
+        rows: Rows to write.
+        schema: Arrow schema of the file.
+
+    Returns:
+        The Parquet file content.
+    """
     buf = io.BytesIO()
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), buf, compression="zstd")
     return buf.getvalue()
 
 
 def _default_suffix() -> str:
+    """Build a unique, sortable file suffix from the current UTC time.
+
+    Returns:
+        Timestamp such as ``20260606T120000123456Z``.
+    """
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
 
 
@@ -361,10 +399,6 @@ def curate_s3_bronze_object(
     )
 
 
-# --------------------------------------------------------------------------------------------
-# Local Bronze writer / rescans
-# --------------------------------------------------------------------------------------------
-
 
 def write_bronze_batch_local(
     events: Sequence[TelemetryEventV1],
@@ -435,6 +469,14 @@ def upload_lakehouse_to_s3(local_dir: Path, bucket: str, s3: Any) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Curate Bronze telemetry into Silver Parquet and Quarantine (``fleet-curate``).
+
+    Args:
+        argv: Command-line arguments; ``None`` reads ``sys.argv``.
+
+    Returns:
+        Process exit code.
+    """
     parser = argparse.ArgumentParser(
         prog="fleet-curate",
         description="Curate Bronze telemetry into Silver Parquet + Quarantine (local dir or S3).",

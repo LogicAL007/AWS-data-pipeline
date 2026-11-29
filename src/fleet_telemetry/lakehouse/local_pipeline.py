@@ -1,11 +1,3 @@
-"""Local zero-Docker end-to-end sink + ClickHouse analytical loader.
-
-Allows running the FULL pipeline (Live HSL MQTT -> Bronze -> Silver/Quarantine ->
-Device Twin state -> optional direct ClickHouse load) with zero AWS or Docker cost.
-with zero AWS or Docker cost, while optionally streaming straight into ClickHouse
-whenever a ClickHouse instance is reachable.
-"""
-
 from __future__ import annotations
 
 import json
@@ -82,6 +74,16 @@ class ClickHouseAnalyticalLoader:
         database: str = "fleet_analytics_dev",
         connect_timeout: float = 2.0,
     ) -> None:
+        """Connect to ClickHouse for direct (push) loading of curated events.
+
+        Args:
+            host: ClickHouse host.
+            port: ClickHouse HTTP port.
+            username: ClickHouse user.
+            password: Password for that user.
+            database: Target database.
+            connect_timeout: Connection timeout in seconds.
+        """
         import clickhouse_connect
 
         self._client = clickhouse_connect.get_client(
@@ -95,6 +97,14 @@ class ClickHouseAnalyticalLoader:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> ClickHouseAnalyticalLoader:
+        """Create a loader from the application settings.
+
+        Args:
+            settings: Settings holding the ClickHouse connection values.
+
+        Returns:
+            A connected loader.
+        """
         return cls(
             host=settings.clickhouse_host,
             port=settings.clickhouse_port,
@@ -193,6 +203,12 @@ class LocalEndToEndSink(TelemetrySink):
         lakehouse_dir: Path,
         clickhouse_loader: ClickHouseAnalyticalLoader | None = None,
     ) -> None:
+        """Create a sink that runs the whole lakehouse pipeline on the local disk.
+
+        Args:
+            lakehouse_dir: Root folder for Bronze, Silver, Quarantine and the device twins file.
+            clickhouse_loader: Optional loader; when given, curated events are also pushed to ClickHouse.
+        """
         self._lakehouse_dir = lakehouse_dir
         self._lakehouse_dir.mkdir(parents=True, exist_ok=True)
         self._twins_path = self._lakehouse_dir / "device_twins.json"
@@ -200,6 +216,11 @@ class LocalEndToEndSink(TelemetrySink):
         self._ch_loader = clickhouse_loader
 
     def _load_twins(self) -> dict[str, dict[str, Any]]:
+        """Load the local device twins file.
+
+        Returns:
+            Twins keyed by vehicle id; empty if the file is missing or corrupt.
+        """
         if self._twins_path.exists():
             try:
                 loaded = json.loads(self._twins_path.read_text(encoding="utf-8"))
@@ -210,11 +231,18 @@ class LocalEndToEndSink(TelemetrySink):
         return {}
 
     def _update_monotonic_twins(self, events: Sequence[TelemetryEventV1]) -> None:
+        """Update each vehicle's twin, ignoring events older than the twin's latest one.
+
+        Late and offline replays therefore never overwrite newer state.
+
+        Args:
+            events: Telemetry events to apply.
+        """
         for ev in events:
             ev_ts = ev.event_ts.astimezone(UTC).isoformat(timespec="milliseconds")
             existing = self._twins.get(ev.vehicle_id)
             if existing and existing.get("last_event_ts", "") >= ev_ts:
-                continue  # Monotonic timestamp guard: ignore out-of-order late replay
+                continue
 
             anomalies = ev.detect_anomalies()
             severity_rank = {"CRITICAL": 3, "WARNING": 2, "INFO": 1}
@@ -249,6 +277,16 @@ class LocalEndToEndSink(TelemetrySink):
         self._twins_path.write_text(json.dumps(self._twins, indent=2), encoding="utf-8")
 
     def send_batch(self, events: Sequence[TelemetryEventV1]) -> dict[str, int]:
+        """Write Bronze, curate Silver and Quarantine, update twins and optionally load ClickHouse.
+
+        A ClickHouse failure is logged and does not fail the batch: the Silver Parquet is already written.
+
+        Args:
+            events: Telemetry events to process.
+
+        Returns:
+            Counts of ``accepted`` and ``failed`` events.
+        """
         if not events:
             return {"accepted": 0, "failed": 0}
         write_bronze_batch_local(events, self._lakehouse_dir)

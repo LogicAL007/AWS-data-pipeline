@@ -6,7 +6,7 @@ from pathlib import Path
 
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Asset, task
-from clickhouse_client import get_clickhouse_client  # airflow/plugins
+from clickhouse_client import get_clickhouse_client
 from cosmos import DbtTaskGroup, ExecutionConfig, ProfileConfig, ProjectConfig, RenderConfig
 from cosmos.constants import LoadMode, TestBehavior
 from dag_docs import load_dag_docs
@@ -26,7 +26,7 @@ CLICKHOUSE_DBT_MARTS = Asset(
     uri=os.environ["FLEET_DBT_MARTS_ASSET_URI"],
 )
 
-DOCS = load_dag_docs("fleet_dbt_transform")  # include/docs/fleet_dbt_transform.md
+DOCS = load_dag_docs("fleet_dbt_transform")
 
 DEFAULT_ARGS = {
     "owner": "data-platform",

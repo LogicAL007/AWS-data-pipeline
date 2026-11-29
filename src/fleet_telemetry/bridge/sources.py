@@ -1,5 +1,3 @@
-"""Pluggable telemetry event sources: Live HSL MQTT, Fixture Replay, and Chaos Simulator."""
-
 from __future__ import annotations
 
 import contextlib
@@ -33,7 +31,7 @@ def stream_hsl_mqtt(
     duration_sec: float | None = None,
 ) -> Iterator[TelemetryEventV1]:
     """Stream live 1 Hz vehicle telemetry from Helsinki HSL public MQTT TLS broker."""
-    import paho.mqtt.client as mqtt  # platform extra; imported lazily so Lambdas never need it
+    import paho.mqtt.client as mqtt
     from paho.mqtt.enums import CallbackAPIVersion
 
     msg_queue: queue.Queue[tuple[str, bytes]] = queue.Queue(maxsize=5000)
@@ -45,15 +43,32 @@ def stream_hsl_mqtt(
         reason_code: Any,
         _properties: Any = None,
     ) -> None:
+        """Subscribe to the HFP topic once the MQTT connection is established.
+
+        Args:
+            client: Connected paho MQTT client.
+            _userdata: Unused user data.
+            _flags: Unused connection flags.
+            reason_code: Broker connection result, logged.
+            _properties: Unused MQTT v5 properties.
+        """
         logger.info("Connected to HSL MQTT broker %s:%s (rc=%s)", host, port, reason_code)
         client.subscribe(topic, qos=0)
 
     def on_message(_client: Any, _userdata: Any, msg: Any) -> None:
+        """Buffer an incoming MQTT frame, evicting the oldest one when the buffer is full.
+
+        Keeping the freshest telemetry matters more than keeping every frame.
+
+        Args:
+            _client: Unused MQTT client.
+            _userdata: Unused user data.
+            msg: Received message with ``topic`` and ``payload``.
+        """
         frame = (msg.topic, bytes(msg.payload))
         try:
             msg_queue.put_nowait(frame)
         except queue.Full:
-            # Keep the freshest telemetry: evict the oldest buffered frame, then enqueue.
             with contextlib.suppress(queue.Empty):
                 msg_queue.get_nowait()
             with contextlib.suppress(queue.Full):
@@ -166,7 +181,6 @@ def stream_simulated_helsinki_fleet(
         ("1019", "19", "Suomenlinna"),
     ]
 
-    # Seed initial vehicle positions around central Helsinki (60.1699, 24.9384)
     vehicles: list[dict[str, Any]] = []
     for idx in range(num_vehicles):
         operator_id = rng.choice(["18", "22", "40", "50"])
@@ -191,7 +205,6 @@ def stream_simulated_helsinki_fleet(
     recent_events: list[TelemetryEventV1] = []
 
     for step in range(total_events):
-        # Occasionally emit an exact duplicate to test deduplication
         if recent_events and rng.random() < duplicate_rate:
             yield rng.choice(recent_events)
             continue
@@ -200,9 +213,8 @@ def stream_simulated_helsinki_fleet(
         speed_mps = round(rng.uniform(0.0, 22.0), 2)
         acc = round(rng.gauss(0.0, 0.9), 2)
         if rng.random() < 0.04:
-            acc = round(rng.uniform(-5.5, -3.6), 2)  # Harsh braking event
+            acc = round(rng.uniform(-5.5, -3.6), 2)
 
-        # Advance vehicle along its heading
         heading_rad = math.radians(veh["heading"])
         veh["lat"] += math.cos(heading_rad) * speed_mps * 0.00001
         veh["lon"] += math.sin(heading_rad) * speed_mps * 0.00002
@@ -222,7 +234,6 @@ def stream_simulated_helsinki_fleet(
         lon: float | None = round(veh["lon"], 6)
         loc_source = "GPS"
 
-        # Inject physically corrupt / degraded telemetry for Silver Quarantine testing
         if rng.random() < corrupt_rate:
             chaos_kind = rng.choice(["null_gps", "bad_lat", "bad_speed"])
             if chaos_kind == "null_gps":
@@ -230,7 +241,7 @@ def stream_simulated_helsinki_fleet(
             elif chaos_kind == "bad_lat":
                 lat = 0.0
             elif chaos_kind == "bad_speed":
-                speed_mps = 140.0  # Physically impossible bus speed
+                speed_mps = 140.0
 
         event = TelemetryEventV1(
             event_id=compute_event_id(

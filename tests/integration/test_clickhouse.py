@@ -1,14 +1,3 @@
-"""ClickHouse integration: DDL, push loader and materialized views.
-
-S3 pull ingestion is DAG code (airflow/dags/fleet_lakehouse_ingest.py); its tests run in the
-Airflow image (airflow/tests) and end to end in `make e2e`.
-
-Runs against a real ClickHouse (Docker Compose / CI service). Skipped when none answers unless
-REQUIRE_CLICKHOUSE=1. The S3 pull test also needs LocalStack S3 reachable from both the test
-runner (LOCALSTACK_URL, default http://localhost:4566) and the ClickHouse server
-(CLICKHOUSE_S3_ENDPOINT, e.g. http://localstack:4566).
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -28,6 +17,11 @@ pytestmark = pytest.mark.clickhouse
 
 @pytest.fixture(scope="module")
 def ch() -> Iterator[Any]:
+    """Connect to ClickHouse and apply the schema, skipping when it is unreachable.
+
+    Yields:
+        A ClickHouse client.
+    """
     settings = Settings()
     try:
         client = get_clickhouse_client(settings, connect_timeout=2.0)
@@ -41,6 +35,12 @@ def ch() -> Iterator[Any]:
 
 
 def _truncate(ch: Any, db: str) -> None:
+    """Empty the tables the ClickHouse tests write to.
+
+    Args:
+        ch: ClickHouse client.
+        db: Database name.
+    """
     for table in [
         "raw_telemetry_events", "quarantined_telemetry_events", "agg_fleet_1m",
         "agg_vehicle_health_hourly", "lakehouse_ingest_log", "pipeline_run_log",
@@ -49,6 +49,7 @@ def _truncate(ch: Any, db: str) -> None:
 
 
 def test_push_loader_populates_tables_and_materialized_views(ch: Any) -> None:
+    """Test that the push loader fills the raw, quarantine and rollup tables, and that reloading does not duplicate rows."""
     settings = Settings()
     db = settings.clickhouse_database
     _truncate(ch, db)
@@ -61,7 +62,5 @@ def test_push_loader_populates_tables_and_materialized_views(ch: Any) -> None:
     assert ch.command(f"SELECT countMerge(event_count) FROM {db}.agg_fleet_1m") == 4
     assert ch.command(f"SELECT sum(total_events) FROM {db}.agg_vehicle_health_hourly") == 4
 
-    # Re-loading the same events is collapsed by ReplacingMergeTree
     loader.insert_events(events)
     assert ch.command(f"SELECT count() FROM {db}.raw_telemetry_events FINAL") == 4
-

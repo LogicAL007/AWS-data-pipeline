@@ -1,5 +1,3 @@
-"""Shared fixtures: moto-backed AWS resources mirroring infra/terraform and docker/localstack."""
-
 from __future__ import annotations
 
 import os
@@ -14,8 +12,6 @@ from moto import mock_aws
 from fleet_telemetry.config import Settings, get_settings
 from fleet_telemetry.lambdas import ingest_api, lakehouse_curator, twin_consumer
 
-# Hermetic tests: never read a developer's `.env`. Configuration comes only from the process
-# environment (monkeypatched per test, or exported by `make test-integration`) and defaults.
 Settings.model_config["env_file"] = None
 
 REGION: Final = "eu-west-1"
@@ -41,6 +37,11 @@ class AwsEnv:
 
 
 def create_twin_table(ddb: object) -> None:
+    """Create the device twin table with its operator GSI in mocked DynamoDB.
+
+    Args:
+        ddb: boto3 DynamoDB resource backed by moto.
+    """
     ddb.create_table(  # type: ignore[attr-defined]
         TableName=TABLE,
         AttributeDefinitions=[
@@ -69,6 +70,11 @@ def create_twin_table(ddb: object) -> None:
 
 @pytest.fixture
 def lambda_ctx() -> DummyLambdaContext:
+    """Provide a minimal Lambda context.
+
+    Returns:
+        A dummy context object.
+    """
     return DummyLambdaContext()
 
 
@@ -110,4 +116,9 @@ def aws_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[AwsEnv]:
 
 
 def clickhouse_required() -> bool:
+    """Check whether ClickHouse tests must run instead of being skipped.
+
+    Returns:
+        ``True`` when ``REQUIRE_CLICKHOUSE=1`` (set in CI).
+    """
     return os.environ.get("REQUIRE_CLICKHOUSE") == "1"

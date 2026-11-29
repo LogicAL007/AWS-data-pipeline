@@ -1,5 +1,3 @@
-"""Unit and integration tests for Bronze -> Silver curation, Quarantine, and LocalEndToEndSink."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -19,8 +17,8 @@ FIXTURE_PATH = Path(__file__).parents[1] / "fixtures" / "hsl_sample_events.jsonl
 
 
 def test_bronze_to_silver_dedup_quarantine_and_reconciliation(tmp_path: Path) -> None:
+    """Test Bronze to Silver curation: exact deduplication, quarantine and a reconciled report."""
     events = list(stream_fixture_file(FIXTURE_PATH))
-    # Duplicate first event to verify exact deduplication
     with_dupe = [events[0], *events]
 
     written = write_bronze_batch_local(with_dupe, tmp_path, batch_id="test01")
@@ -35,7 +33,6 @@ def test_bronze_to_silver_dedup_quarantine_and_reconciliation(tmp_path: Path) ->
     assert report.quarantined == 1
     assert report.reconciled is True
 
-    # Query written Parquet via DuckDB to confirm lakehouse readability
     con = duckdb.connect()
     silver_count = con.execute(
         f"SELECT count(*) FROM read_parquet('{tmp_path}/silver/telemetry/**/*.parquet')"
@@ -51,13 +48,13 @@ def test_bronze_to_silver_dedup_quarantine_and_reconciliation(tmp_path: Path) ->
 
 
 def test_local_end_to_end_sink_and_bronze_rescan(tmp_path: Path) -> None:
+    """Test the local end-to-end sink and that a full Bronze rescan reconciles."""
     events = list(stream_simulated_helsinki_fleet(num_vehicles=8, total_events=60, seed=99))
     sink = LocalEndToEndSink(lakehouse_dir=tmp_path)
     res = sink.send_batch(events)
     assert res["accepted"] == 60
     assert (tmp_path / "device_twins.json").exists()
 
-    # Full Bronze rescan produces identical reconciled counts
     rescan = curate_bronze_directory(tmp_path)
     assert rescan.bronze_total == 60
     assert rescan.reconciled is True

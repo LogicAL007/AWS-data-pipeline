@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Write every GitHub Actions repository variable the CD workflow (.github/workflows/cd.yml) reads to
-# dist/github-actions.env (git-ignored), from the one-time bootstrap stack's outputs.
-#
-# Nothing is sent anywhere. Load the file yourself:
-#   gh variable set -f dist/github-actions.env
-# or add each line in GitHub: Settings -> Secrets and variables -> Actions -> Variables.
-#
-# Usage: scripts/export_github_vars.sh [--alert-email you@example.com] [--enable-cd]
-#   --alert-email  on-call address for CloudWatch alarms (ALERT_EMAIL; empty = no email subscription)
-#   --enable-cd    CD_ENABLED=true: a push to main then applies dev (and prod after approval).
-#                  Default false: pull requests still get a read-only plan, nothing is applied.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,7 +28,6 @@ EOF
 fi
 
 mkdir -p "$(dirname "$OUT")"
-# Flatten the github_variables map to NAME=value lines, failing if bootstrap did not produce one we need
 GITHUB_VARS_JSON="$outputs" python3 - "${FROM_BOOTSTRAP[@]}" > "$OUT" <<'EOF' || { rm -f "$OUT"; exit 1; }
 import json, os, sys
 values = json.loads(os.environ["GITHUB_VARS_JSON"])

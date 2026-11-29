@@ -1,5 +1,3 @@
-"""Static checks on the Airflow project (no Airflow install needed; integrity tests run in-image)."""
-
 from __future__ import annotations
 
 import re
@@ -10,17 +8,19 @@ AIRFLOW = REPO_ROOT / "airflow"
 
 
 def test_layout_dags_only_in_dags_folder() -> None:
+    """Test that only the pipeline DAGs live in ``dags/`` and the dbt project lives under ``include/``."""
     assert sorted(p.name for p in (AIRFLOW / "dags").glob("*.py")) == [
         "fleet_dbt_docs.py",
         "fleet_dbt_transform.py",
         "fleet_lakehouse_ingest.py",
     ]
     assert (AIRFLOW / "include" / "sql" / "dbt" / "dbt_project.yml").exists()
-    assert not (AIRFLOW / "include" / "fleet_airflow").exists()  # DAGs are self-contained
+    assert not (AIRFLOW / "include" / "fleet_airflow").exists()
     assert not (REPO_ROOT / "dbt").exists()
 
 
 def test_dags_read_sql_files_that_exist() -> None:
+    """Test that every SQL file the DAGs and plugins read exists, and that no SQL lives in ``dags/``."""
     sql_dir = AIRFLOW / "include" / "sql" / "clickhouse"
     sources = [*(AIRFLOW / "dags").glob("*.py"), *(AIRFLOW / "plugins").glob("*.py")]
     referenced = {m for f in sources for m in re.findall(r'read_sql\("([a-z0-9_/]+\.sql)"', f.read_text())}
@@ -31,6 +31,7 @@ def test_dags_read_sql_files_that_exist() -> None:
 
 
 def test_airflow_env_example_defines_every_dag_variable() -> None:
+    """Test that every environment variable the DAGs read is defined in ``airflow/.env.example`` or the ops compose file."""
     example = {
         line.split("=", 1)[0].strip()
         for line in (AIRFLOW / ".env.example").read_text().splitlines()
@@ -39,7 +40,6 @@ def test_airflow_env_example_defines_every_dag_variable() -> None:
     sources = [*(AIRFLOW / "dags").glob("*.py"), *(AIRFLOW / "plugins").glob("*.py")]
     required = {m for f in sources for m in re.findall(r'os\.environ\["([A-Z0-9_]+)"\]', f.read_text())}
     assert {"FLEET_RAW_EVENTS_ASSET_NAME", "FLEET_RAW_EVENTS_ASSET_URI", "FLEET_INGEST_SCHEDULE"} <= required
-    # Connection settings come from the repo-root .env via docker/compose.ops.yml `environment:`
     compose_env = set(re.findall(r"^\s+([A-Z][A-Z0-9_]+):", (REPO_ROOT / "docker" / "compose.ops.yml").read_text(), re.M))
     missing = required - example - compose_env
     assert not missing, f"DAG env vars defined nowhere: {sorted(missing)}"

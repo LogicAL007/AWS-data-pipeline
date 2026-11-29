@@ -1,5 +1,3 @@
-"""Physical and geospatial data-quality validation for the Silver lakehouse layer."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -7,13 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 from fleet_telemetry.contracts.events import TelemetryEventV1
 
-# Helsinki Metropolitan / Uusimaa generous operational bounding box
 HELSINKI_LAT_MIN = 59.5
 HELSINKI_LAT_MAX = 61.2
 HELSINKI_LON_MIN = 23.0
 HELSINKI_LON_MAX = 26.5
 
-MAX_SPEED_MPS = 65.0  # ~234 km/h (accommodates commuter rail)
+MAX_SPEED_MPS = 65.0
 MIN_ACCEL_MPS2 = -15.0
 MAX_ACCEL_MPS2 = 15.0
 MAX_FUTURE_SKEW_SEC = 300

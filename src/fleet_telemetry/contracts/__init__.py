@@ -1,5 +1,3 @@
-"""Versioned data contracts and Silver data-quality validation rules."""
-
 from fleet_telemetry.contracts.events import (
     AnomalyAlert,
     BatchTelemetryRequest,

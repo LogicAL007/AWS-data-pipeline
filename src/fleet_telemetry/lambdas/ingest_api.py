@@ -1,13 +1,3 @@
-"""API Gateway HTTP API Lambda for fleet telemetry ingestion & low-latency device-twin reads.
-
-Routes:
-  POST /v1/telemetry                  -> Validate single event & put to Kinesis (PartitionKey=vehicle_id)
-  POST /v1/telemetry/batch            -> Validate up to 500 events & PutRecords to Kinesis with throttle retry
-  GET  /v1/vehicles/{vehicle_id}/twin -> Low-latency (<10ms) live twin + active alerts from DynamoDB
-  GET  /v1/fleets/{operator_id}/vehicles -> List live vehicle twins for a fleet operator via GSI1
-  GET  /v1/health                     -> Healthcheck endpoint
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,12 +16,16 @@ logger = Logger(service="fleet-ingest-api")
 tracer = Tracer(service="fleet-ingest-api", disabled=os.environ.get("AWS_EXECUTION_ENV") is None)
 metrics = Metrics(namespace="FleetTelemetryPlatform", service="fleet-ingest-api")
 
-# Module-level client caches (reused across warm Lambda invocations)
 _kinesis_sink: KinesisDirectSink | None = None
 _twin_repo: DeviceTwinRepository | None = None
 
 
 def _get_kinesis_sink() -> KinesisDirectSink:
+    """Return the Kinesis sink, creating it on first use and reusing it across invocations.
+
+    Returns:
+        Sink configured from ``KINESIS_STREAM_NAME``, ``AWS_REGION`` and ``AWS_ENDPOINT_URL``.
+    """
     global _kinesis_sink
     if _kinesis_sink is None:
         stream_name = os.environ.get("KINESIS_STREAM_NAME", "fleet-telemetry-stream")
@@ -46,6 +40,11 @@ def _get_kinesis_sink() -> KinesisDirectSink:
 
 
 def _get_twin_repo() -> DeviceTwinRepository:
+    """Return the device twin repository, creating it on first use.
+
+    Returns:
+        Repository configured from ``DYNAMODB_TABLE_NAME``, ``AWS_REGION`` and ``AWS_ENDPOINT_URL``.
+    """
     global _twin_repo
     if _twin_repo is None:
         table_name = os.environ.get("DYNAMODB_TABLE_NAME", "fleet_device_twin")
@@ -67,6 +66,15 @@ def reset_clients() -> None:
 
 
 def _json_response(status_code: int, body: dict[str, Any]) -> dict[str, Any]:
+    """Build an API Gateway proxy response with a JSON body.
+
+    Args:
+        status_code: HTTP status code.
+        body: Response payload.
+
+    Returns:
+        The proxy response dictionary.
+    """
     return {
         "statusCode": status_code,
         "headers": {"Content-Type": "application/json"},
@@ -75,7 +83,16 @@ def _json_response(status_code: int, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _extract_method_and_path(event: dict[str, Any]) -> tuple[str, str]:
-    # Support both API Gateway HTTP API v2.0 and REST API v1.0 proxy events
+    """Read the HTTP method and path from an API Gateway event.
+
+    Supports both HTTP API (payload v2.0) and REST API (v1.0) proxy events.
+
+    Args:
+        event: API Gateway proxy event.
+
+    Returns:
+        The upper-case method and the request path.
+    """
     if "requestContext" in event and "http" in event["requestContext"]:
         http_ctx = event["requestContext"]["http"]
         return str(http_ctx.get("method", "")).upper(), str(http_ctx.get("path", ""))
@@ -111,6 +128,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
 
 def _handle_ingest_single(raw_body: str) -> dict[str, Any]:
+    """Validate one telemetry event and put it on the Kinesis stream.
+
+    Args:
+        raw_body: JSON request body.
+
+    Returns:
+        400 if the contract check fails, 503 if Kinesis throttled the event, otherwise an accepted response.
+    """
     try:
         event_obj = TelemetryEventV1.model_validate_json(raw_body)
     except ValidationError as exc:
@@ -128,6 +153,15 @@ def _handle_ingest_single(raw_body: str) -> dict[str, Any]:
 
 
 def _handle_ingest_batch(raw_body: str) -> dict[str, Any]:
+    """Validate a telemetry batch and put it on the Kinesis stream.
+
+    Args:
+        raw_body: JSON body of a ``BatchTelemetryRequest``.
+
+    Returns:
+        400 if the contract check fails, 207 with counts if Kinesis throttled part of the batch,
+        otherwise an accepted response.
+    """
     try:
         batch = BatchTelemetryRequest.model_validate_json(raw_body)
     except ValidationError as exc:
@@ -145,6 +179,14 @@ def _handle_ingest_batch(raw_body: str) -> dict[str, Any]:
 
 
 def _handle_get_twin(vehicle_id: str) -> dict[str, Any]:
+    """Look up one vehicle's device twin.
+
+    Args:
+        vehicle_id: Operator-qualified vehicle id.
+
+    Returns:
+        200 with the twin, 404 if the vehicle is unknown, or 500 on a DynamoDB error.
+    """
     try:
         twin = _get_twin_repo().get_vehicle_twin(vehicle_id)
     except Exception:
@@ -157,6 +199,14 @@ def _handle_get_twin(vehicle_id: str) -> dict[str, Any]:
 
 
 def _handle_list_fleet(operator_id: str) -> dict[str, Any]:
+    """List the device twins of one operator's vehicles.
+
+    Args:
+        operator_id: HSL operator code.
+
+    Returns:
+        200 with the vehicles and their count, or 500 on a DynamoDB error.
+    """
     try:
         vehicles = _get_twin_repo().list_operator_vehicles(operator_id)
     except Exception:

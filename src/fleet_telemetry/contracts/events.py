@@ -1,5 +1,3 @@
-"""Versioned Pydantic v2 event contracts for Helsinki HSL HFP fleet telemetry."""
-
 from __future__ import annotations
 
 import hashlib
