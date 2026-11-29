@@ -1,0 +1,68 @@
+version: 2
+
+models:
+  - name: int_telemetry_events_flagged
+    description: >
+      Event-grain telemetry with business flags: on-time SLA lateness (vars `late_threshold_sec`,
+      `severe_late_threshold_sec`), one 0/1 column per anomaly code, and the conformed Kimball
+      surrogate keys (`date_key`, `operator_key`, `vehicle_key`, `route_key`).
+    config:
+      tags: ["telemetry"]
+    columns:
+      - name: event_id
+        data_tests:
+          - not_null
+      - name: event_date
+        description: "UTC calendar date of `event_ts`."
+        data_tests:
+          - not_null
+      - name: route_short_name
+        description: "`UNASSIGNED` when the event has no route."
+      - name: is_late
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+
+  - name: int_vehicle_daily_activity
+    description: >
+      Per-vehicle, per-UTC-day attributes and additive counters. Feeds `dim_vehicle`,
+      `dim_operator` and `fct_vehicle_daily`.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["event_date", "vehicle_key"]
+    columns:
+      - name: vehicle_key
+        data_tests:
+          - not_null
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: total_events
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+
+  - name: int_route_daily_activity
+    description: >
+      Per-route, per-UTC-day attributes and additive measures. Feeds `dim_route` and
+      `fct_route_daily`.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["event_date", "route_key"]
+    columns:
+      - name: route_key
+        data_tests:
+          - not_null
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: total_observations
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1

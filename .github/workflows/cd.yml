@@ -1,0 +1,177 @@
+name: CD — Terraform (dev -> prod)
+
+# Multi-environment Terraform delivery:
+#   pull request         -> plan dev + prod (read-only roles), plan shown in the job summary
+#   push to main         -> apply dev, then apply prod after approval (GitHub Environment "prod")
+#   workflow_dispatch    -> plan or apply one environment on demand
+#
+# Safety gates (all must hold before anything is applied):
+#   1. Repository variable CD_ENABLED == 'true'   (off by default: nothing deploys until set)
+#   2. Bootstrap outputs stored as repository variables (TF_STATE_BUCKET, AWS_*_ROLE_ARN_*)
+#   3. Apply roles trust only jobs bound to the matching GitHub Environment, so the
+#      Environment's protection rules (required reviewers, branch restriction) gate prod.
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - "src/**"
+      - "clickhouse/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "scripts/build_lambda_bundle.sh"
+      - "scripts/build_ops_bundle.sh"
+      - "airflow/**"
+      - "grafana/**"
+      - "docker/compose.ops.yml"
+      - "docker/airflow/**"
+      - ".github/workflows/cd.yml"
+      - ".github/actions/terraform-init/**"
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - "src/**"
+      - "clickhouse/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "scripts/build_lambda_bundle.sh"
+      - "scripts/build_ops_bundle.sh"
+      - "airflow/**"
+      - "grafana/**"
+      - "docker/compose.ops.yml"
+      - "docker/airflow/**"
+      - ".github/workflows/cd.yml"
+      - ".github/actions/terraform-init/**"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, prod]
+        default: dev
+      action:
+        description: plan only, or plan + apply
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC -> AWS STS
+
+env:
+  AWS_REGION: eu-west-1
+
+jobs:
+  plan:
+    name: Plan (${{ matrix.environment }})
+    if: >-
+      vars.TF_STATE_BUCKET != '' &&
+      (github.event_name == 'pull_request' ||
+       (github.event_name == 'workflow_dispatch' && inputs.action == 'plan'))
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: dev
+            role_var: AWS_PLAN_ROLE_ARN_DEV
+          - environment: prod
+            role_var: AWS_PLAN_ROLE_ARN_PROD
+    concurrency:
+      group: tf-plan-${{ matrix.environment }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/terraform-init
+        with:
+          environment: ${{ matrix.environment }}
+          role-to-assume: ${{ vars[matrix.role_var] }}
+          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: terraform plan
+        working-directory: infra/terraform/environments/${{ matrix.environment }}
+        env:
+          TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+        run: |
+          terraform plan -input=false -lock-timeout=5m -no-color -out=tfplan
+          terraform show -no-color tfplan > plan.txt
+          {
+            echo "### Terraform plan — ${{ matrix.environment }}"
+            echo '```'
+            grep -E '^(Plan:|No changes|  # )' plan.txt | head -200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.environment }}
+          path: infra/terraform/environments/${{ matrix.environment }}/plan.txt
+          retention-days: 14
+
+  apply-dev:
+    name: Apply dev
+    if: >-
+      vars.CD_ENABLED == 'true' && vars.TF_STATE_BUCKET != '' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.environment == 'dev' && inputs.action == 'apply'))
+    runs-on: ubuntu-latest
+    environment: dev
+    concurrency:
+      group: tf-apply-dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/terraform-init
+        with:
+          environment: dev
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN_DEV }}
+          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: terraform plan + apply
+        working-directory: infra/terraform/environments/dev
+        env:
+          TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+        run: |
+          terraform plan -input=false -lock-timeout=5m -out=tfplan
+          terraform apply -input=false -lock-timeout=5m tfplan
+      - name: Smoke test deployed API
+        working-directory: infra/terraform/environments/dev
+        run: |
+          API="$(terraform output -raw api_endpoint)"
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$API/v1/health"
+          echo "dev API: $API" >> "$GITHUB_STEP_SUMMARY"
+
+  apply-prod:
+    name: Apply prod (requires approval)
+    needs: [apply-dev]
+    if: >-
+      always() && vars.CD_ENABLED == 'true' && vars.TF_STATE_BUCKET != '' &&
+      ((github.event_name == 'push' && needs.apply-dev.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.environment == 'prod' && inputs.action == 'apply'))
+    runs-on: ubuntu-latest
+    environment: prod
+    concurrency:
+      group: tf-apply-prod
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/terraform-init
+        with:
+          environment: prod
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN_PROD }}
+          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: terraform plan + apply
+        working-directory: infra/terraform/environments/prod
+        env:
+          TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+        run: |
+          terraform plan -input=false -lock-timeout=5m -out=tfplan
+          terraform apply -input=false -lock-timeout=5m tfplan
+      - name: Smoke test deployed API
+        working-directory: infra/terraform/environments/prod
+        run: |
+          API="$(terraform output -raw api_endpoint)"
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$API/v1/health"
+          echo "prod API: $API" >> "$GITHUB_STEP_SUMMARY"

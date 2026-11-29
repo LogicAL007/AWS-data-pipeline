@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: fleet_raw
+    schema: "{{ env_var('CLICKHOUSE_DATABASE') }}"
+    description: >
+      Silver telemetry and quarantine tables in self-hosted ClickHouse, loaded from the S3
+      lakehouse by the pull ingestion (Airflow fleet_lakehouse_ingest, include/sql/clickhouse/fleet_ingester/*.sql).
+    tables:
+      - name: raw_telemetry_events
+        description: "Curated HSL HFP vehicle telemetry (`ReplacingMergeTree`, collapsed with FINAL in staging)."
+        loaded_at_field: ingested_ts
+        freshness:
+          warn_after: { count: 5, period: minute }
+          error_after: { count: 15, period: minute }
+        columns:
+          - name: event_id
+            data_tests:
+              - not_null
+      - name: quarantined_telemetry_events
+        description: "Telemetry that failed Silver sensor / geo bounds, with structured reasons."
+      - name: agg_fleet_1m
+        description: "1-minute fleet rollups maintained by the `mv_fleet_1m` materialized view."
+      - name: agg_vehicle_health_hourly
+        description: "Hourly vehicle safety / odometer rollups maintained by `mv_vehicle_health_hourly`."

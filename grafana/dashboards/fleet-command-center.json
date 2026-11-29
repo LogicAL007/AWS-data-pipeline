@@ -1,0 +1,435 @@
+{
+  "uid": "fleet-command-center",
+  "title": "Fleet Command Center (Business & Operations)",
+  "description": "Business & Transit Operations Command Center: live fleet footprint, 3-min on-time SLA, p50/p95/p99 worst route delay, safety incidents, predictive maintenance risk & quarterly OKRs (engineering SLIs live on Platform Health & Pipeline SRE)",
+  "tags": [
+    "business",
+    "operations",
+    "fleet",
+    "dbt"
+  ],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "schemaVersion": 41,
+  "editable": false,
+  "graphTooltip": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "mode",
+        "label": "Mode",
+        "type": "query",
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+        "query": "SELECT DISTINCT transport_mode FROM raw_telemetry_events ORDER BY transport_mode",
+        "definition": "SELECT DISTINCT transport_mode FROM raw_telemetry_events ORDER BY transport_mode",
+        "multi": true,
+        "includeAll": true,
+        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "refresh": 2,
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Active Vehicles · 15m",
+      "description": "Distinct transit vehicles operating across the Helsinki fleet",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT uniqExact(vehicle_id) AS vehicles FROM raw_telemetry_events WHERE event_ts >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "On-Time SLA (3m) · Today",
+      "description": "Share of fleet observations within the 3-minute schedule adherence SLA (kpi_route_on_time_daily)",
+      "gridPos": { "h": 4, "w": 5, "x": 4, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT round(sum(on_time_pct_3m_sla * total_observations) / greatest(sum(total_observations), 1), 1) AS otp_pct FROM kpi_route_on_time_daily WHERE event_date >= today() - 1 AND transport_mode IN (${mode:singlequote})",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 85 },
+              { "color": "green", "value": 95 }
+            ]
+          },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "p95 Worst Delay · 1h",
+      "description": "5th percentile schedule delay (negative = behind schedule; p95 worst rider lateness)",
+      "gridPos": { "h": 4, "w": 5, "x": 9, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT round(quantileMerge(0.05)(p95_late_delay_sec), 0) AS p95_delay FROM agg_fleet_1m WHERE bucket_1m >= now() - INTERVAL 1 HOUR AND transport_mode IN (${mode:singlequote})",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": -600 },
+              { "color": "green", "value": -180 }
+            ]
+          },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Critical Safety Vehicles · 15m",
+      "description": "Vehicles experiencing harsh braking or doors open while moving",
+      "gridPos": { "h": 4, "w": 5, "x": 14, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT uniqExactIf(vehicle_id, has_critical_anomaly = 1) AS vehicles FROM raw_telemetry_events WHERE event_ts >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Avg Fleet Speed · 15m",
+      "description": "Mean commercial speed across active fleet modes",
+      "gridPos": { "h": 4, "w": 5, "x": 19, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT round(avgMerge(avg_speed_kph), 1) AS kph FROM agg_fleet_1m WHERE bucket_1m >= now() - INTERVAL 15 MINUTE AND transport_mode IN (${mode:singlequote})",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "velocitykmh",
+          "decimals": 1,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Schedule Delay Percentiles — p50 / p95 / p99 Worst Lateness (s)",
+      "description": "Tail passenger lateness across the fleet (negative = behind schedule)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT toStartOfMinute(event_ts) AS time, round(quantile(0.50)(delay_sec), 0) AS p50_delay, round(quantile(0.05)(delay_sec), 0) AS p95_worst_late, round(quantile(0.01)(delay_sec), 0) AS p99_worst_late FROM raw_telemetry_events WHERE $__timeFilter(event_ts) AND delay_sec IS NOT NULL AND transport_mode IN (${mode:singlequote}) GROUP BY time ORDER BY time",
+          "format": 0,
+          "queryType": "timeseries"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "auto" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "p99_worst_late" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
+          { "matcher": { "id": "byName", "options": "p95_worst_late" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
+          { "matcher": { "id": "byName", "options": "p50_delay" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["min", "mean", "lastNotNull"] },
+        "tooltip": { "mode": "multi", "sort": "asc" }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Passenger Safety Incidents / Hour",
+      "description": "Harsh braking and door-open-while-moving incidents across active routes (mv_vehicle_health_hourly)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT bucket_1h AS time, sum(harsh_braking_count) AS harsh_braking, sum(door_moving_count) AS door_open_moving FROM agg_vehicle_health_hourly WHERE $__timeFilter(bucket_1h) AND transport_mode IN (${mode:singlequote}) GROUP BY time ORDER BY time",
+          "format": 0,
+          "queryType": "timeseries"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": { "drawStyle": "bars", "fillOpacity": 75, "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "door_open_moving" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
+          { "matcher": { "id": "byName", "options": "harsh_braking" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Route On-Time SLA & Tail Delay — p95 / p99 (dbt KPI)",
+      "description": "kpi_route_on_time_daily: worst-performing routes ranked by 3-minute SLA adherence",
+      "gridPos": { "h": 10, "w": 15, "x": 0, "y": 12 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT route_short_name AS route, transport_mode AS mode, operator_id AS operator, sum(total_observations) AS obs, round(avg(on_time_pct_3m_sla), 1) AS on_time_pct, round(min(p95_worst_delay_sec), 0) AS p95_delay_s, round(min(p99_worst_delay_sec), 0) AS p99_delay_s, sum(severe_delay_events) AS severe_delays, sum(critical_safety_events) AS safety_alerts FROM kpi_route_on_time_daily WHERE event_date BETWEEN toDate($__fromTime) AND toDate($__toTime) AND transport_mode IN (${mode:singlequote}) GROUP BY route, mode, operator ORDER BY on_time_pct ASC, obs DESC LIMIT 50",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "route" }, "properties": [{ "id": "custom.width", "value": 60 }] },
+          { "matcher": { "id": "byName", "options": "mode" }, "properties": [{ "id": "custom.width", "value": 68 }] },
+          { "matcher": { "id": "byName", "options": "operator" }, "properties": [{ "id": "custom.width", "value": 76 }] },
+          { "matcher": { "id": "byName", "options": "obs" }, "properties": [{ "id": "custom.width", "value": 58 }] },
+          {
+            "matcher": { "id": "byName", "options": "on_time_pct" },
+            "properties": [
+              { "id": "custom.width", "value": 140 },
+              { "id": "unit", "value": "percent" },
+              { "id": "min", "value": 0 },
+              { "id": "max", "value": 100 },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "red", "value": null },
+                    { "color": "orange", "value": 80 },
+                    { "color": "green", "value": 95 }
+                  ]
+                }
+              },
+              { "id": "custom.cellOptions", "value": { "type": "gauge", "mode": "basic" } }
+            ]
+          },
+          { "matcher": { "id": "byName", "options": "p95_delay_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 95 }] },
+          { "matcher": { "id": "byName", "options": "p99_delay_s" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.width", "value": 95 }] },
+          { "matcher": { "id": "byName", "options": "severe_delays" }, "properties": [{ "id": "custom.width", "value": 105 }] },
+          { "matcher": { "id": "byName", "options": "safety_alerts" }, "properties": [{ "id": "custom.width", "value": 100 }] }
+        ]
+      },
+      "options": { "showHeader": true, "cellHeight": "sm" },
+      "links": [{ "title": "Deep-dive Fleet KPIs", "url": "/d/fleet-kpis" }]
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Top Predictive Maintenance Risk Vehicles (dbt KPI)",
+      "description": "kpi_vehicle_maintenance_risk: vehicles prioritized for workshop inspection",
+      "gridPos": { "h": 10, "w": 9, "x": 15, "y": 12 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT vehicle_id, maintenance_risk_score AS risk_score FROM kpi_vehicle_maintenance_risk WHERE transport_mode IN (${mode:singlequote}) ORDER BY risk_score DESC, vehicle_id LIMIT 12",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 100,
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 25 },
+              { "color": "red", "value": 60 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "vehicle_id",
+        "showValue": "auto",
+        "legend": { "showLegend": false },
+        "colorByField": "risk_score"
+      },
+      "links": [{ "title": "Maintenance breakdown (Fleet KPIs)", "url": "/d/fleet-kpis" }]
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Quarterly OKR Objectives Attainment (dbt OKR)",
+      "description": "okr_objective_progress: period-to-date attainment against quarterly fleet targets",
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 22 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "rawSql": "SELECT objective, avg_attainment_pct FROM okr_objective_progress WHERE today() BETWEEN period_start AND period_end ORDER BY objective_id",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 90 },
+              { "color": "green", "value": 100 }
+            ]
+          },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": true },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "links": [{ "title": "Open Fleet OKRs", "url": "/d/fleet-okrs" }]
+    }
+  ],
+  "links": [
+    { "title": "Platform Health & SRE (Engineering)", "url": "/d/fleet-platform-sre", "type": "link", "keepTime": true },
+    { "title": "Fleet KPIs (Business)", "url": "/d/fleet-kpis", "type": "link", "keepTime": true },
+    { "title": "Fleet OKRs (Executive)", "url": "/d/fleet-okrs", "type": "link", "keepTime": true }
+  ]
+}

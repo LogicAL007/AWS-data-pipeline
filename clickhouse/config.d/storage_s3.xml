@@ -1,0 +1,37 @@
+<!-- Self-Hosted ClickHouse on AWS: Hot EBS (GP3/NVMe) + Cold S3 Tiered Storage Policy -->
+<!-- Uses EC2 IAM Instance Profile (`use_environment_credentials=1`) — zero static AWS keys! -->
+<clickhouse>
+    <storage_configuration>
+        <disks>
+            <s3_cold_disk>
+                <type>s3</type>
+                <!-- LAKEHOUSE_BUCKET / AWS_REGION are substituted by Terraform (modules/clickhouse) -->
+                <endpoint>https://LAKEHOUSE_BUCKET.s3.AWS_REGION.amazonaws.com/clickhouse-cold/</endpoint>
+                <use_environment_credentials>1</use_environment_credentials>
+                <metadata_path>/var/lib/clickhouse/disks/s3_cold_disk/</metadata_path>
+            </s3_cold_disk>
+            <s3_cache>
+                <type>cache</type>
+                <disk>s3_cold_disk</disk>
+                <path>/var/lib/clickhouse/disks/s3_cache/</path>
+                <max_size>10Gi</max_size>
+            </s3_cache>
+        </disks>
+        <policies>
+            <s3_tiered>
+                <volumes>
+                    <!-- Hot GP3 EBS volume. Must be named "default" so existing tables can switch
+                         from the built-in policy via ALTER ... MODIFY SETTING storage_policy. -->
+                    <default>
+                        <disk>default</disk>
+                    </default>
+                    <s3_cold>
+                        <disk>s3_cache</disk>
+                        <perform_ttl_move_on_insert>0</perform_ttl_move_on_insert>
+                    </s3_cold>
+                </volumes>
+                <move_factor>0.2</move_factor>
+            </s3_tiered>
+        </policies>
+    </storage_configuration>
+</clickhouse>

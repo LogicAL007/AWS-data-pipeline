@@ -1,0 +1,11 @@
+environment                = "dev"
+aws_region                 = "eu-west-1"
+vpc_cidr                   = "10.42.0.0/16"
+az_count                   = 2
+kinesis_stream_mode        = "ON_DEMAND"
+kinesis_retention_hours    = 48
+create_clickhouse_instance = false
+clickhouse_database        = "fleet_analytics_dev"
+log_retention_days         = 14
+ops_instance_type          = "t4g.large"
+fleet_ingest_schedule      = "*/15 * * * *"

@@ -1,0 +1,112 @@
+# Full local stack mirroring the AWS architecture.
+#   LocalStack provides S3, Kinesis, DynamoDB and SQS.
+#   ingest-api    ~ API Gateway HTTP API      -> real ingest Lambda handler
+#   stream-worker ~ Kinesis event source map  -> real twin-consumer Lambda handler
+#                   Firehose (Kinesis -> S3 Bronze), S3 notification -> real curator Lambda handler,
+#   clickhouse    self-hosted OLAP (same DDL as AWS)
+# Airflow (orchestration) and Grafana (dashboards) are in compose.ops.yml; `make up` runs both files.
+# Drive it from the host:  make stack-burst   (or make stack-live-burst)
+#
+# Configuration: every value comes from the repo-root .env (`make up` passes --env-file .env and
+# creates it from .env.example if missing). There are no defaults here: ${VAR:?} makes compose
+# stop with "required variable VAR is missing a value" instead of silently using a blank.
+# This file only defines the stack's shape: images, commands, health checks and volumes.
+
+x-aws-names: &aws-names
+  AWS_REGION: ${AWS_REGION:?}
+  AWS_DEFAULT_REGION: ${AWS_REGION:?}
+  KINESIS_STREAM_NAME: ${KINESIS_STREAM_NAME:?}
+  DYNAMODB_TABLE_NAME: ${DYNAMODB_TABLE_NAME:?}
+  S3_LAKEHOUSE_BUCKET: ${S3_LAKEHOUSE_BUCKET:?}
+  SQS_DLQ_NAME: ${SQS_DLQ_NAME:?}
+
+x-app-env: &app-env
+  <<: *aws-names
+  ENVIRONMENT: ${STACK_ENVIRONMENT:?}
+  LOG_LEVEL: ${LOG_LEVEL:?}
+  POWERTOOLS_LOG_LEVEL: ${LOG_LEVEL:?}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?}
+  AWS_ENDPOINT_URL: ${STACK_AWS_ENDPOINT_URL:?}
+  SQS_DLQ_URL: ${STACK_SQS_DLQ_URL:?}
+  HSL_MQTT_HOST: ${HSL_MQTT_HOST:?}
+  HSL_MQTT_PORT: ${HSL_MQTT_PORT:?}
+  HSL_MQTT_TOPIC: ${HSL_MQTT_TOPIC:?}
+  CLICKHOUSE_HOST: ${STACK_CLICKHOUSE_HOST:?}
+  CLICKHOUSE_PORT: ${STACK_CLICKHOUSE_PORT:?}
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:?}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?}
+  CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:?}
+  CLICKHOUSE_S3_ENDPOINT: ${CLICKHOUSE_S3_ENDPOINT:?}
+  CLICKHOUSE_S3_ACCESS_KEY: ${CLICKHOUSE_S3_ACCESS_KEY:?}
+  CLICKHOUSE_S3_SECRET_KEY: ${CLICKHOUSE_S3_SECRET_KEY:?}
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: fleet-telemetry-platform:local
+  environment: *app-env
+  restart: unless-stopped
+
+services:
+  localstack:
+    image: localstack/localstack:3.8
+    container_name: fleet-localstack
+    ports:
+      - "${LOCALSTACK_PORT:?}:4566"
+    environment:
+      <<: *aws-names
+      SERVICES: ${LOCALSTACK_SERVICES:?}
+    volumes:
+      - ./localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": *true'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    container_name: fleet-clickhouse
+    ports:
+      - "${CLICKHOUSE_PORT:?}:8123"
+      - "${CLICKHOUSE_NATIVE_PORT:?}:9000"
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:?}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - ../clickhouse/init/01_schema.sql:/opt/fleet/sql/01_schema.sql:ro
+      - ./clickhouse/init-db.sh:/docker-entrypoint-initdb.d/01_init.sh:ro
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  ingest-api:
+    <<: *app
+    container_name: fleet-ingest-api
+    command: ["fleet-local-api", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${INGEST_API_PORT:?}:8000"
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  stream-worker:
+    <<: *app
+    container_name: fleet-stream-worker
+    command:
+      - fleet-local-worker
+      - --firehose-interval-sec
+      - ${STACK_FIREHOSE_BUFFER_INTERVAL_SEC:?}
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+volumes:
+  clickhouse_data:

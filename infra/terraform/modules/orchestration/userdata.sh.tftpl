@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Ops host bootstrap: Airflow 3 + Grafana via docker/compose.ops.yml (same file as local `make up`).
+# Rendered by Terraform (modules/orchestration). Secrets are fetched from SSM here, not templated.
+set -euo pipefail
+exec > >(tee -a /var/log/fleet-ops-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+
+# ---- 1. Docker + Compose v2 + AWS CLI ----
+apt-get update -y
+apt-get install -y docker.io docker-compose-v2 python3
+snap install aws-cli --classic
+systemctl enable --now docker
+
+# ---- 2. Code bundle (DAGs, dbt, Grafana provisioning, Airflow image sources) ----
+APP=/opt/fleet-platform
+mkdir -p "$APP"
+aws s3 cp "${bundle_s3_uri}" /tmp/ops_bundle.tar.gz --region "${aws_region}"
+tar -xzf /tmp/ops_bundle.tar.gz -C "$APP"
+
+ssm() { aws ssm get-parameter --region "${aws_region}" --with-decryption --name "$1" --query Parameter.Value --output text; }
+
+# ---- 3. .env for docker/compose.ops.yml (blank CLICKHOUSE_S3_* => ClickHouse uses its instance role) ----
+umask 077
+cat > "$APP/.env" <<'ENV'
+STACK_ENVIRONMENT=aws-${environment}
+LOG_LEVEL=${log_level}
+AWS_REGION=${aws_region}
+S3_LAKEHOUSE_BUCKET=${lakehouse_bucket}
+STACK_CLICKHOUSE_HOST=${clickhouse_host}
+STACK_CLICKHOUSE_PORT=8123
+CLICKHOUSE_USER=fleet_admin
+CLICKHOUSE_DATABASE=${clickhouse_database}
+CLICKHOUSE_S3_ENDPOINT=
+CLICKHOUSE_S3_ACCESS_KEY=
+CLICKHOUSE_S3_SECRET_KEY=
+AIRFLOW_PORT=8080
+DBT_DOCS_PORT=8085
+GRAFANA_PORT=3000
+AIRFLOW_ADMIN_USER=admin
+GRAFANA_ADMIN_USER=admin
+ENV
+cat > "$APP/airflow/.env" <<'ENV'
+FLEET_RAW_EVENTS_ASSET_NAME=clickhouse_raw_telemetry_events
+FLEET_RAW_EVENTS_ASSET_URI=clickhouse://${clickhouse_database}/raw_telemetry_events
+FLEET_DBT_MARTS_ASSET_NAME=clickhouse_dbt_marts
+FLEET_DBT_MARTS_ASSET_URI=clickhouse://${clickhouse_database}/dbt_marts
+FLEET_INGEST_SCHEDULE="${ingest_schedule}"
+FLEET_SQL_DIR=/opt/airflow/include/sql/clickhouse
+DBT_PROJECT_DIR=/opt/airflow/include/sql/dbt
+DBT_BIN=/opt/dbt-venv/bin/dbt
+DBT_DOCS_OUT_DIR=/opt/airflow/dbt_docs
+# Plain HTTP 8123 inside the private VPC; switch to prod when ClickHouse TLS (8443) is enabled
+DBT_TARGET=dev
+FLEET_DOCS_DIR=/opt/airflow/include/docs
+AIRFLOW_API_URL=http://airflow-apiserver:8080
+ENV
+{
+  echo "CLICKHOUSE_PASSWORD=$(ssm "${clickhouse_pw_ssm}")"
+  echo "AIRFLOW_ADMIN_PASSWORD=$(ssm "${ssm_prefix}/airflow_admin_password")"
+  echo "AIRFLOW_DB_PASSWORD=$(ssm "${ssm_prefix}/airflow_db_password")"
+  echo "AIRFLOW_API_SECRET_KEY=$(ssm "${ssm_prefix}/airflow_api_secret_key")"
+  echo "AIRFLOW_JWT_SECRET=$(ssm "${ssm_prefix}/airflow_jwt_secret")"
+  echo "AIRFLOW_FERNET_KEY=$(ssm "${ssm_prefix}/airflow_fernet_key")"
+  echo "GRAFANA_ADMIN_PASSWORD=$(ssm "${ssm_prefix}/grafana_admin_password")"
+} >> "$APP/.env"
+
+# ---- 4. Run the stack (and on every boot) ----
+cat > /etc/systemd/system/fleet-ops.service <<'UNIT'
+[Unit]
+Description=Fleet platform ops stack (Airflow + Grafana)
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/fleet-platform
+ExecStart=/usr/bin/docker compose -f docker/compose.ops.yml --env-file .env up -d --build --wait --wait-timeout 900
+ExecStop=/usr/bin/docker compose -f docker/compose.ops.yml --env-file .env down
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now fleet-ops.service
+echo "Fleet ops bootstrap complete"

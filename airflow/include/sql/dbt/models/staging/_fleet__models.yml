@@ -1,0 +1,37 @@
+version: 2
+
+models:
+  - name: stg_telemetry_events
+    description: "Deduplicated telemetry events, one row per `event_id`, lightly cleaned."
+    config:
+      tags: ["telemetry"]
+    columns:
+      - name: event_id
+        description: "Deterministic SHA-256 idempotency key."
+        data_tests:
+          - not_null
+          - unique
+      - name: vehicle_id
+        description: "Operator-qualified vehicle id (`<operator>:<vehicle>`)."
+        data_tests:
+          - not_null
+      - name: transport_mode
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["bus", "tram", "train", "metro", "ferry", "ubus", "robot", "unknown"]
+      - name: latitude
+        description: "Silver only admits coordinates inside the Helsinki/Uusimaa bounding box."
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 59.5
+                max_value: 61.2
+      - name: longitude
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 23.0
+                max_value: 26.5
+      - name: delay_sec
+        description: "HSL schedule deviation in seconds; negative = late, positive = early, NULL = not reported."

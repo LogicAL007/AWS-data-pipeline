@@ -1,0 +1,15 @@
+environment                         = "prod"
+aws_region                          = "eu-west-1"
+vpc_cidr                            = "10.52.0.0/16"
+az_count                            = 3
+kinesis_stream_mode                 = "ON_DEMAND"
+kinesis_retention_hours             = 168 # 7-day stream replay window
+create_clickhouse_instance          = true
+clickhouse_database                 = "fleet_analytics"
+clickhouse_additional_databases     = ["fleet_analytics_dev"]
+clickhouse_additional_allowed_cidrs = ["10.42.0.0/16"]
+clickhouse_instance_type            = "m7g.2xlarge"
+clickhouse_ebs_volume_size_gb       = 500
+log_retention_days                  = 90
+ops_instance_type                   = "t4g.xlarge"
+fleet_ingest_schedule               = "*/15 * * * *"

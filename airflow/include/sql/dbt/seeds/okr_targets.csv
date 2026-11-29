@@ -1,0 +1,7 @@
+objective_id,objective,key_result_id,key_result,metric,direction,target_value,period_start,period_end
+O1,Deliver a reliable on-time service,O1-KR1,At least 85% of observations within the 3-minute on-time SLA,on_time_pct,higher_is_better,85,2026-10-01,2026-12-31
+O1,Deliver a reliable on-time service,O1-KR2,At most 2% of observations 10 or more minutes late,severe_late_pct,lower_is_better,2,2026-10-01,2026-12-31
+O2,Operate a safe fleet,O2-KR1,At most 5 harsh braking events per 1000 events,harsh_braking_per_1k_events,lower_is_better,5,2026-10-01,2026-12-31
+O2,Operate a safe fleet,O2-KR2,At most 1 critical anomaly per 1000 events,critical_anomalies_per_1k_events,lower_is_better,1,2026-10-01,2026-12-31
+O3,Keep fleet data fresh and trustworthy,O3-KR1,Average ingestion lag of 60 seconds or less,avg_ingestion_lag_sec,lower_is_better,60,2026-10-01,2026-12-31
+O3,Keep fleet data fresh and trustworthy,O3-KR2,At most 2% of events with degraded GPS,gps_degraded_pct,lower_is_better,2,2026-10-01,2026-12-31

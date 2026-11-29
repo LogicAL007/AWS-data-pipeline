@@ -1,0 +1,583 @@
+{
+  "uid": "fleet-okrs",
+  "title": "Fleet OKRs",
+  "description": "Objectives and key results from the dbt OKR marts (okr_*): actuals vs the targets in seeds/okr_targets.csv",
+  "tags": [
+    "fleet",
+    "clickhouse",
+    "dbt",
+    "okr"
+  ],
+  "timezone": "browser",
+  "refresh": "5m",
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "schemaVersion": 41,
+  "editable": false,
+  "graphTooltip": 1,
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "fleet"
+      ],
+      "asDropdown": false,
+      "title": "Fleet dashboards",
+      "includeVars": false,
+      "keepTime": false,
+      "icon": "external link",
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "period",
+        "label": "Quarter",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) AS period FROM okr_key_results ORDER BY period DESC",
+        "definition": "SELECT DISTINCT concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) AS period FROM okr_key_results ORDER BY period DESC",
+        "multi": false,
+        "includeAll": false,
+        "refresh": 2,
+        "sort": 0
+      },
+      {
+        "name": "kr",
+        "label": "Key result",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT key_result_id FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
+        "definition": "SELECT key_result_id FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
+        "multi": false,
+        "includeAll": false,
+        "refresh": 2,
+        "sort": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Objectives \u00b7 ${period}",
+      "description": "okr_objective_progress: average attainment of each objective's key results. Colour: green = met, orange = at risk (>= 90%), red = off track.",
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT objective, avg_attainment_pct FROM okr_objective_progress WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY objective_id",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 90
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Key results by status \u00b7 ${period}",
+      "description": "okr_key_results",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT countIf(status = 'ON_TRACK') AS on_track, countIf(status = 'AT_RISK') AS at_risk, countIf(status = 'OFF_TRACK') AS off_track, countIf(status = 'NO_DATA') AS no_data FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}'",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "on_track"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "at_risk"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "off_track"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "no_data"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Key results \u00b7 ${period}",
+      "description": "okr_key_results: period-to-date actual vs the target in seeds/okr_targets.csv. Click a key result to chart it below.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT key_result_id, objective, key_result, metric, direction, target_value AS target, actual_value AS actual, attainment_pct, status, days_measured, measured_through FROM okr_key_results WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY key_result_id",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "attainment_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 90
+                    },
+                    {
+                      "color": "green",
+                      "value": 100
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ON_TRACK": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "AT_RISK": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "OFF_TRACK": {
+                        "color": "red",
+                        "index": 2
+                      },
+                      "NO_DATA": {
+                        "color": "text",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "key_result_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Chart this key result",
+                    "url": "/d/fleet-okrs?var-period=${period}&var-kr=${__value.text}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Daily actual vs target \u00b7 ${kr}",
+      "description": "kpi_fleet_daily value of the key result's metric each day of the period (the KR's actual is the period's ratio of sums, see the table)",
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 18
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT toDateTime(kpi.event_date) AS time, multiIf(kr.metric = 'on_time_pct', kpi.on_time_pct, kr.metric = 'severe_late_pct', kpi.severe_late_pct, kr.metric = 'harsh_braking_per_1k_events', kpi.harsh_braking_per_1k_events, kr.metric = 'critical_anomalies_per_1k_events', kpi.critical_anomalies_per_1k_events, kr.metric = 'gps_degraded_pct', kpi.gps_degraded_pct, kr.metric = 'offline_replay_pct', kpi.offline_replay_pct, kr.metric = 'avg_ingestion_lag_sec', kpi.avg_ingestion_lag_sec, kr.metric = 'active_vehicles', toFloat64(kpi.active_vehicles), NULL) AS actual, kr.target_value AS target FROM kpi_fleet_daily AS kpi CROSS JOIN (SELECT metric, target_value, period_start, period_end FROM okr_key_results WHERE key_result_id = '${kr}' AND concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}') AS kr WHERE kpi.event_date BETWEEN kr.period_start AND kr.period_end ORDER BY time",
+          "format": 0,
+          "queryType": "timeseries"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "always",
+            "pointSize": 6,
+            "spanNulls": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "target"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "never"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Objectives \u00b7 ${period}",
+      "description": "okr_objective_progress: an objective is as healthy as its worst key result",
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 18
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "rawSql": "SELECT objective, key_results AS krs, on_track, at_risk, off_track, avg_attainment_pct AS attainment, status FROM okr_objective_progress WHERE concat(toString(toYear(period_start)), '-Q', toString(toQuarter(period_start))) = '${period}' ORDER BY objective_id",
+          "format": 1,
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ON_TRACK": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "AT_RISK": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "OFF_TRACK": {
+                        "color": "red",
+                        "index": 2
+                      },
+                      "NO_DATA": {
+                        "color": "text",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "attainment"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ]
+}
