@@ -180,6 +180,37 @@ resource "aws_iam_role_policy" "plan_state" {
   policy   = data.aws_iam_policy_document.state_access[each.key].json
 }
 
+data "aws_iam_policy_document" "plan_decrypt" {
+  for_each = toset(var.environments)
+  statement {
+    sid       = "DecryptOwnEnvironmentSsmSecrets"
+    actions   = ["kms:Decrypt"]
+    resources = ["arn:aws:kms:${var.aws_region}:${data.aws_caller_identity.current.account_id}:key/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.aws_region}.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Environment"
+      values   = [each.key]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = ["fleet-telemetry-platform"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "plan_decrypt" {
+  for_each = toset(var.environments)
+  name     = "terraform-plan-ssm-decrypt"
+  role     = aws_iam_role.plan[each.key].id
+  policy   = data.aws_iam_policy_document.plan_decrypt[each.key].json
+}
+
 resource "aws_iam_role" "apply" {
   for_each             = toset(var.environments)
   name                 = "${var.name_prefix}-${each.key}-tf-apply"
