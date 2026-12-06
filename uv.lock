@@ -277,7 +277,7 @@ wheels = [
 
 [[package]]
 name = "clickhouse-connect"
-version = "1.13.0"
+version = "1.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "backports-zstd" },
@@ -286,17 +286,17 @@ dependencies = [
     { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/84/ed/b447c90934d712f1200c6354abd5fd7ae0e59c14c5aa0a3bca67b66b04ae/clickhouse_connect-1.13.0.tar.gz", hash = "sha256:ecb78af2680088824cb0833c40a4082c715b5e2a12a0410f144b256ac57f4376", size = 301987, upload-time = "2026-11-17T00:03:31.296Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c7/e6/3489e3b82f2d74867e19135b8bc72c699371e9985e44825df236e42316e1/clickhouse_connect-1.14.0.tar.gz", hash = "sha256:a613da98e9b174585be22dee0f4c0d4cafb2b0938d2ba93906f0ea6d99f52e31", size = 310319, upload-time = "2026-12-01T19:10:33.547Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/1a/e23e2d0965719ff1bd4de8f03304c9c190631a14c8b487f24c5b8b7cf9ed/clickhouse_connect-1.13.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:94ee960e2dd1d70debb36c4ac4e5bce8fc3f683452f78bb54f78ba00d8d082b2", size = 556747, upload-time = "2026-11-17T00:01:52.182Z" },
-    { url = "https://files.pythonhosted.org/packages/36/ae/150b604555b38380bced64e402332eb551f47ce4176b87fd621790908f73/clickhouse_connect-1.13.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:6d3ae934771a96a192f1ff6f3ecc3b78d1516510ef142b11a0e10f016d14516b", size = 554972, upload-time = "2026-11-17T00:01:53.772Z" },
-    { url = "https://files.pythonhosted.org/packages/cf/62/780c3cf6cfb21b5d8f4a2974c36de8df2a017a11547148ce8904030ea2d6/clickhouse_connect-1.13.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:668b9fed3bb60402a572371bc747420caac173f7958f75158251b1957e8c7353", size = 1716482, upload-time = "2026-11-17T00:01:55.551Z" },
-    { url = "https://files.pythonhosted.org/packages/fd/8b/4656b920f85b8c55e6adf46bce9dbce3611d62ed8b59651df7c12a79498f/clickhouse_connect-1.13.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:938a78962e3714f3a9667dbb03104e14e6b02821f0ed8836f85104abcf0ef5df", size = 1741395, upload-time = "2026-11-17T00:01:57.332Z" },
-    { url = "https://files.pythonhosted.org/packages/98/d7/bedf5eb645faaebcbcac95c9194e8deb60bb26d3eb624f8bd857eeb34123/clickhouse_connect-1.13.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:fc8ec416e751b72a5d7f7d87212d228ada93a033367951a7c3e8a9cc7adcac33", size = 1690768, upload-time = "2026-11-17T00:01:58.78Z" },
-    { url = "https://files.pythonhosted.org/packages/3a/b1/a67709801b12e423273c3086752f95e265be1cb94b15c4663105761b1ce0/clickhouse_connect-1.13.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:10686dac746f1885ae641ba26e8768470dbd0d9f7ee20b910e41540f3fbdc81f", size = 1738495, upload-time = "2026-11-17T00:02:00.512Z" },
-    { url = "https://files.pythonhosted.org/packages/f3/11/06a7855b748afc5340cd6de3b50b1beb54477a626e569f4331b89c9bce9b/clickhouse_connect-1.13.0-cp312-cp312-win32.whl", hash = "sha256:591d3ad8263ff90411632af7c213c7ea2539a501f4d6038a58f1df36132b792a", size = 498716, upload-time = "2026-11-17T00:02:02.039Z" },
-    { url = "https://files.pythonhosted.org/packages/73/84/5f489a08b2521837bb0e8f60104bf3c75c4ca93c92359968f7ede3d2e60b/clickhouse_connect-1.13.0-cp312-cp312-win_amd64.whl", hash = "sha256:f52788cfc3388c2d88705e269d072dbde428d3d892bfc31f53fd79ffcda7c447", size = 523551, upload-time = "2026-11-17T00:02:03.492Z" },
-    { url = "https://files.pythonhosted.org/packages/2d/97/d90030ff1e15d50892097a9ec22b2c7c304f2b33dd2481f066e3181d3185/clickhouse_connect-1.13.0-cp312-cp312-win_arm64.whl", hash = "sha256:d19feeeb273338bf3b9939f1c151c2b01a01a5131dad1f4eb1e8c3fa886325bd", size = 512216, upload-time = "2026-11-17T00:02:04.904Z" },
+    { url = "https://files.pythonhosted.org/packages/20/28/497acd4d3a3099f10ca12e87cf9cd957935b535b41a6c6f18087b42726f5/clickhouse_connect-1.14.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:c63e3dae49a93720e89e68b0cf2d1448746a8a305f575b2fe975e7cd021334ed", size = 568453, upload-time = "2026-12-01T19:09:08.628Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/0b/2d8bcdf36c022985a4b035dd863027cb161dc42c17a0efba6ac808afcd92/clickhouse_connect-1.14.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:54992ed533127cb9065c2c782c451819d081b5342f375ebea7a384f73338098b", size = 565913, upload-time = "2026-12-01T19:09:09.83Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/95/c0f593a78e854582b40f00c321b86132fe48a3f9e90216152387ea4265df/clickhouse_connect-1.14.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:38c33f66a790177af3be0b6322cdb3962f41dc77ef75404a20e676451b9781a5", size = 1744991, upload-time = "2026-12-01T19:09:11.139Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/6d/30db50ef38462fdef9f6cd8312b415773c410f969735a9f0f1faf38314aa/clickhouse_connect-1.14.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ea8d5f09979332a2bee32fdea671a0e6a0f4e53bd7a41c5dcc8b29f2423988e7", size = 1768375, upload-time = "2026-12-01T19:09:12.508Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/1e/af6be85e46d13c441e642fbf998e63df2ccb16214db6028f77a820504507/clickhouse_connect-1.14.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:917361082be000862114119538aa50ff0f909a20e354ed16e6ca206a0433be2a", size = 1719148, upload-time = "2026-12-01T19:09:13.833Z" },
+    { url = "https://files.pythonhosted.org/packages/15/26/013e79296633ed885dab3cb3f4a40b88e374a59007de8e8d3c3dd7fedcd8/clickhouse_connect-1.14.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:5ba41fbea87f23b7d238a2fcf5fc2846a1299dca17bd7e2772df28c2aaf5803b", size = 1764595, upload-time = "2026-12-01T19:09:15.168Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/49/bd2b0c90001a7c336e3e9ed8f807ac0cec6a039bea3c9ad574758011e889/clickhouse_connect-1.14.0-cp312-cp312-win32.whl", hash = "sha256:a1bbca4999e6de0ed9a6489253bcd54a20df36b85ce23e7d7b0a07357021a0cb", size = 509656, upload-time = "2026-12-01T19:09:16.929Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/02/8d192abec74faeebdb7d745c88472fb51a227f5cc9b03ce1ae3b874d7f0a/clickhouse_connect-1.14.0-cp312-cp312-win_amd64.whl", hash = "sha256:48d4b1a6db349d622b5eb758faafc45bb9a58d2c3ad8e4a7e93d46f0a2eda4ca", size = 533200, upload-time = "2026-12-01T19:09:18.071Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/ba/70cbbbaecb57d95e6bdbfefb9b11fb6ab43979ac7f6499ae9eccf2ecfcbe/clickhouse_connect-1.14.0-cp312-cp312-win_arm64.whl", hash = "sha256:d03880fa838ae90e900d6860bcbd7dfa04c11ea1f3a706a91ce693f18a697878", size = 523008, upload-time = "2026-12-01T19:09:19.334Z" },
 ]
 
 [[package]]
