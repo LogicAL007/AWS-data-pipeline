@@ -7,7 +7,7 @@
 [![Airflow 3](https://img.shields.io/badge/orchestration-Airflow%203%20%2B%20Cosmos-017CEE.svg)](airflow/dags)
 [![Grafana](https://img.shields.io/badge/dashboards-Grafana%20(4%20provisioned)-F46800.svg)](grafana/dashboards)
 
-A production-grade **streaming and analytical lakehouse platform** ingesting **live 1 Hz public transit fleet telemetry** from Helsinki Region Transport's open MQTT broker (`mqtt.hsl.fi:8883` — live buses, trams, metros, commuter trains, and ferries, **zero API key required**).
+A **streaming and analytical lakehouse platform** ingesting **live 1 Hz public transit fleet telemetry** from Helsinki Region Transport's open MQTT broker (`mqtt.hsl.fi:8883` — live buses, trams, metros, commuter trains, and ferries, **zero API key required**).
 
 One Kinesis stream feeds **two decoupled paths** optimized for opposite access patterns:
 - **Operational Path (`<10 ms` point lookups):** Live **vehicle device twins** and active safety alerts in a **DynamoDB single-table design**, protected by monotonic `event_ts` conditional writes so late offline tunnel replays never overwrite newer state.
